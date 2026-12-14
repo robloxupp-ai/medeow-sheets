@@ -1,0 +1,3 @@
+# ไฟล์ที่ไม่ต้องอัปโหลดขึ้นเว็บ (Cloudflare Workers static assets)
+.gitkeep
+**/.gitkeep
