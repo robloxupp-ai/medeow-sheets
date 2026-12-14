@@ -14,7 +14,7 @@
    ```
    npm install
    ```
-3. คัดลอก `.env.example` เป็น `.env` แล้วใส่ค่าจริง (ตอนนี้ยังไม่จำเป็น เพราะหน้าเว็บยังไม่ได้ใช้ค่าใดๆ)
+3. คัดลอก `.env.example` เป็น `.env` แล้วใส่ค่าจริง (ดูหัวข้อ "ค่าลับและการตั้งค่า" ด้านล่าง ตอนนี้ยังไม่จำเป็น)
 4. เปิดเว็บแบบทดสอบ
    ```
    npm run dev
@@ -28,7 +28,7 @@
 | --- | --- |
 | `npm run dev` | เปิดเว็บทดสอบบนเครื่อง แก้ไฟล์แล้วหน้าเว็บอัปเดตเอง |
 | `npm run build` | สร้างเว็บฉบับจริงไว้ในโฟลเดอร์ `dist/` (ต้องผ่านทุกครั้งก่อนขึ้นเว็บ) |
-| `npm run preview` | เปิดดูเว็บฉบับที่ build แล้ว |
+| `npm run preview` | เปิดดูเว็บฉบับที่ build แล้ว (จำลอง Cloudflare Workers บนเครื่อง ต้อง `npm run build` ก่อน) |
 
 ## โครงสร้างโฟลเดอร์
 
@@ -41,13 +41,98 @@ src/config/      ค่าตั้งค่าของร้าน
 src/styles/      ไฟล์ CSS (Tailwind)
 public/images/   รูปภาพ
 docs/            เอกสารประกอบ
+src/middleware.ts            ใส่ security headers ให้หน้าที่ทำงานฝั่งเซิร์ฟเวอร์
+src/lib/security-headers.ts  กฎ security headers ทั้งหมด (แก้ที่นี่ที่เดียว)
+integrations/                โค้ดเสริมตอน build (เขียนไฟล์ _headers ให้หน้าไฟล์นิ่ง)
+cloudflare.config.ts         ตั้งค่า Worker บน Cloudflare (ชื่อ, compatibility date, binding)
 ```
+
+ผลการ build อยู่ใน `.cloudflare/output/` (ไม่ขึ้น git)
 
 ## เรื่องความปลอดภัย
 
 - **ห้าม** commit ไฟล์ `.env` หรือใส่คีย์ลับ เลขพร้อมเพย์ เลขบัญชี ลงในโค้ด
 - กติกาทั้งหมดอยู่ใน [CLAUDE.md](CLAUDE.md) วิธีแจ้งช่องโหว่อยู่ใน [SECURITY.md](SECURITY.md)
 
-## การขึ้นเว็บจริง
+## หน้าไฟล์นิ่ง กับ หน้าฝั่งเซิร์ฟเวอร์
 
-TODO: จะเพิ่มขั้นตอนฝากเว็บบน Cloudflare Workers ในงานถัดไป
+- ทุกหน้าเป็น **ไฟล์นิ่ง** (prerender ตอน build) เป็นค่าเริ่มต้น เร็ว ปลอดภัย และไม่กินโควตาฟรีของ Cloudflare
+- หน้าที่ต้องใช้ข้อมูลสด (หน้าสินค้า, `/api/*`, `/checkout/*`, `/order-status`, `/admin/*`)
+  ให้ใส่บรรทัดนี้ในไฟล์หน้านั้นเอง:
+  ```ts
+  export const prerender = false;
+  ```
+- Security headers (CSP, HSTS ฯลฯ) ตั้งไว้ที่ `src/lib/security-headers.ts` ที่เดียว
+  ระบบจะใส่ให้ทั้งหน้าไฟล์นิ่ง (ผ่านไฟล์ `_headers` ที่สร้างตอน build) และหน้าฝั่งเซิร์ฟเวอร์ (ผ่าน `src/middleware.ts`)
+  **อย่าสร้างไฟล์ `public/_headers` เอง** (build จะหยุดพร้อมแจ้งเตือน)
+
+## ค่าลับและการตั้งค่า
+
+ค่าทั้งหมดมีชื่ออยู่ใน `.env.example` แบ่งเป็น 2 แบบ:
+
+| แบบ | ตัวอย่าง | ใส่ในเครื่อง | ใส่บน Cloudflare |
+| --- | --- | --- | --- |
+| สาธารณะ (ขึ้นต้น `PUBLIC_`) | `PUBLIC_SUPABASE_URL` | ไฟล์ `.env` | **Build variables** (ถูกฝังในเว็บตอน build) |
+| ลับ | `SUPABASE_SERVICE_ROLE_KEY` | ไฟล์ `.env` | **Secret** ของ Worker (อ่านตอนทำงาน) |
+
+**ในเครื่อง:** คัดลอก `.env.example` เป็น `.env` แล้วใส่ค่า ใช้ไฟล์ `.env` ไฟล์เดียว (ไม่ต้องสร้าง `.dev.vars`)
+ไฟล์ `.env` อยู่ใน `.gitignore` แล้ว จะไม่ถูก commit
+
+**บน Cloudflare** (หลังสร้าง Worker แล้ว ดูหัวข้อถัดไป):
+
+- ค่าลับ: Dashboard → **Workers & Pages** → เลือก `medeow-sheets` → **Settings** → **Variables and Secrets** → **Add**
+  → เลือก Type เป็น **Secret** → ใส่ชื่อและค่า → **Deploy**
+- ค่าสาธารณะ `PUBLIC_*`: หน้าเดียวกัน → **Settings** → **Build** → **Variables and secrets** → **Add**
+  แล้วสั่ง build ใหม่ (push โค้ดหรือกด Retry build) เพราะค่าพวกนี้ถูกฝังตอน build
+- โค้ดฝั่งเซิร์ฟเวอร์อ่านค่าลับด้วย `import { env } from 'cloudflare:workers'` แล้วใช้ `env.ชื่อตัวแปร`
+  (ใช้ในไฟล์ฝั่งเซิร์ฟเวอร์เท่านั้น) เมื่อเริ่มใช้ค่าลับตัวไหน ให้ประกาศชื่อใน `cloudflare.config.ts`
+  ด้วย `bindings.secret()` ด้วย
+
+ห้ามวางค่าลับในแชต ใน issue หรือในโค้ดเด็ดขาด
+
+## การขึ้นเว็บจริง (Cloudflare Workers)
+
+เว็บนี้ฝากบน Cloudflare Workers แผนฟรี ใช้ตัวเชื่อม `@astrojs/cloudflare` รุ่น 15
+ซึ่งใช้เครื่องมือ `cf` ของ Cloudflare (รุ่นใหม่แทน `wrangler`) และตั้งค่าในไฟล์ `cloudflare.config.ts`
+
+### ครั้งแรก: เชื่อม GitHub ให้ขึ้นเว็บอัตโนมัติ
+
+1. สมัครบัญชีที่ https://dash.cloudflare.com/sign-up (แผน Free) แล้วยืนยันอีเมล
+   และเปิดล็อกอิน 2 ชั้น (My Profile → Authentication) ทันที
+2. ไปที่ **Workers & Pages** (ถ้าถามให้ตั้งชื่อ subdomain ของบัญชี ให้ตั้ง ชื่อนี้จะอยู่ในที่อยู่เว็บ
+   เช่น `https://medeow-sheets.<ชื่อนี้>.workers.dev`)
+3. กด **Create application** → **Import a repository** → เชื่อมบัญชี GitHub
+   ตอน GitHub ถามสิทธิ์ ให้เลือก **Only select repositories** แล้วเลือกแค่ `medeow-sheets`
+4. เลือก repo `medeow-sheets` แล้วตั้งค่า:
+   - Project name: `medeow-sheets` (ต้องตรงกับ `name` ใน `cloudflare.config.ts`
+     ถ้าอยากใช้ชื่ออื่น ให้แก้ชื่อในไฟล์นั้นให้ตรงกันด้วย)
+   - Build command: `npx cf build`
+   - Deploy command: `npx cf deploy --prebuilt`
+   - Root directory: `/` (ค่าเดิม)
+5. กด **Save and Deploy** รอจน build เสร็จ แล้วเปิดที่อยู่ `https://medeow-sheets.<subdomain>.workers.dev`
+
+หลังจากนี้ **ทุกครั้งที่ push ขึ้น branch `main` เว็บจะอัปเดตเอง** ดูผลได้ที่แท็บ **Deployments**
+
+### ตรวจหลังขึ้นเว็บ
+
+เปิด PowerShell แล้วรัน (ใช้ `curl.exe` ไม่ใช่ `curl` เพราะใน PowerShell `curl` เป็นคำสั่งอื่น):
+
+```powershell
+curl.exe -I https://medeow-sheets.<subdomain>.workers.dev/
+curl.exe https://medeow-sheets.<subdomain>.workers.dev/api/health
+```
+
+- คำสั่งแรกต้องเห็น `content-security-policy` (มี `frame-ancestors 'none'`), `strict-transport-security`,
+  `x-content-type-options`, `referrer-policy`, `permissions-policy`
+- คำสั่งที่สองต้องได้ `{"ok":true}`
+- เปิดเว็บใน Chrome กด `F12` → แท็บ **Console** ต้องไม่มีข้อความสีแดงเรื่อง Content Security Policy
+
+### ขึ้นเว็บจากเครื่องตัวเอง (ไม่บังคับ ใช้ตอนฉุกเฉิน)
+
+```powershell
+npx cf auth login
+npx cf deploy
+```
+
+คำสั่งแรกเปิดเบราว์เซอร์ให้ล็อกอิน Cloudflare (ทำครั้งเดียว) คำสั่งที่สอง build แล้วอัปโหลดขึ้น Worker
+ถ้าอยากลองก่อนโดยไม่อัปโหลด ใช้ `npx cf deploy --dry-run`

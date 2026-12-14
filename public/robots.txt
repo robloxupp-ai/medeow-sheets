@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /admin
+Disallow: /api
+
+# TODO (งานที่ 17): เพิ่มบรรทัด Sitemap: ที่อยู่ของ sitemap
