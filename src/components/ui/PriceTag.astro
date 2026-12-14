@@ -47,13 +47,14 @@ const showCompare = hasPrice && typeof compareAt === 'number' && compareAt > (am
     display: inline-flex;
     align-items: center;
     gap: 0.6rem;
-    padding: 0.45rem 0.9rem 0.45rem 0.7rem;
+    padding: 0.3rem 0.9rem 0.3rem 0.7rem;
     border-radius: 0.5rem 0.9rem 0.9rem 0.5rem;
     background: var(--color-text);
     color: var(--color-bg);
     font-size: 1.125rem;
     font-weight: 700;
-    line-height: 1.2;
+    /* ไม่ต่ำกว่า 1.5 ให้สระบนของ "เร็วๆ นี้" ไม่ทับเส้นประของป้าย */
+    line-height: 1.5;
     box-shadow: var(--shadow-lift);
     /* เส้นประรอบป้าย ให้ดูเป็นป้ายกระดาษ */
     outline: 1px dashed rgb(11 11 12 / 0.25);
@@ -61,7 +62,7 @@ const showCompare = hasPrice && typeof compareAt === 'number' && compareAt > (am
   }
 
   .price-tag--lg {
-    padding: 0.7rem 1.2rem 0.7rem 0.9rem;
+    padding: 0.5rem 1.2rem 0.5rem 0.9rem;
     font-size: 1.5rem;
   }
   .price-tag--lg .price-tag__compare {

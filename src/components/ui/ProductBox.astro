@@ -61,7 +61,7 @@ const Tag = href && !decorative ? 'a' : 'div';
     --side: linear-gradient(180deg, #c9470a 0%, #8f3005 100%);
     --top: linear-gradient(90deg, #ffb27f 0%, #ff9a55 100%);
     --ink: var(--color-bg);
-    --ink-soft: #3a1a08;
+    --ink-soft: #2a1004;
     --line: rgb(11 11 12 / 0.14);
     /* มุมหัน (เปลี่ยนตาม tilt) */
     --turn: -24deg;
@@ -112,18 +112,16 @@ const Tag = href && !decorative ? 'a' : 'div';
       0 0 44px -10px rgb(255 106 26 / 0.45);
   }
 
-  /* แสงสะท้อนบนปกให้ดูเป็นวัสดุมันวาว */
+  /* แสงสะท้อนบนปกให้ดูเป็นวัสดุมันวาว: อยู่เฉพาะครึ่งบน ไม่ทับชื่อสินค้า (ตัวอักษรต้องผ่าน AA) */
   .product-box__front::after {
     content: '';
     position: absolute;
-    inset: 0;
+    inset: 0 0 50% 0;
     background: linear-gradient(
-      115deg,
-      rgb(255 255 255 / 0.22) 0%,
-      rgb(255 255 255 / 0.06) 28%,
-      transparent 45%,
-      transparent 70%,
-      rgb(0 0 0 / 0.12) 100%
+      160deg,
+      rgb(255 255 255 / 0.2) 0%,
+      rgb(255 255 255 / 0.05) 40%,
+      transparent 75%
     );
     pointer-events: none;
   }
@@ -218,7 +216,7 @@ const Tag = href && !decorative ? 'a' : 'div';
     position: relative;
     font-weight: 700;
     font-size: 1rem;
-    line-height: 1.35;
+    line-height: 1.5;
   }
 
   /* สีทึบ (ไม่ใช้ความโปร่งใส) ให้ตัวอักษรเล็กยังอ่านชัดบนทุกสีปก */
@@ -251,7 +249,7 @@ const Tag = href && !decorative ? 'a' : 'div';
     --side: linear-gradient(180deg, #3b3b42 0%, #232327 100%);
     --top: linear-gradient(90deg, #55555d 0%, #3f3f46 100%);
     --ink: var(--color-text);
-    --ink-soft: var(--color-accent);
+    --ink-soft: var(--color-accent-hover);
     --line: rgb(245 245 244 / 0.08);
   }
 

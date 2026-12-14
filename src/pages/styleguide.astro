@@ -142,7 +142,14 @@ const toc = [
   ['faq', 'คำถามที่พบบ่อย'],
   ['alerts', 'กล่องแจ้งเตือน'],
   ['forms', 'ช่องกรอก'],
+  ['layout', 'โครงหน้า'],
 ] as const;
+
+const layoutParts = [
+  { name: 'Navbar', where: 'แถบด้านบนสุดของหน้านี้', note: 'โลโก้ + เมนู + ปุ่มดูเทมเพลต บนมือถือกดปุ่มสามขีดเพื่อเปิดเมนู' },
+  { name: 'Section', where: 'ทุกส่วนในหน้านี้', note: 'tone="default" พื้นปกติ, "surface" พื้นเทาเข้ม, "glow" แสงส้มด้านหลัง (ส่วนชั้นวางสินค้า)' },
+  { name: 'Footer', where: 'ท้ายสุดของหน้านี้', note: 'ลิงก์ช่วยเหลือ นโยบาย YouTube @medeow และอีเมลติดต่อ' },
+];
 ---
 
 <BaseLayout
@@ -274,6 +281,14 @@ const toc = [
             <p class="text-sm text-muted">text-title · 700</p>
             <p class="text-title">รายงานประจำสัปดาห์</p>
           </Card>
+          <Card>
+            <p class="text-sm text-muted">ทดสอบสระบน สระล่าง และวรรณยุกต์ซ้อน (หลายบรรทัด ต้องไม่ชนกัน)</p>
+            <p class="thai-test text-title mt-2">ผู้ใหญ่ปั้นกุ้งที่ญี่ปุ่น ฎีกาฐานฤๅษี น้ำนิ่งไหลลึก ปู่ชี้ฟ้า</p>
+            <p class="thai-test mt-3">
+              ผู้ใหญ่ปั้นกุ้งที่ญี่ปุ่น ฎีกาฐานฤๅษี น้ำนิ่งไหลลึก ปู่ชี้ฟ้า สรุปลา/OT ประจำสัปดาห์ ทุกฝ่ายกรอกข้อมูลได้ทันที
+              ไม่ต้องตั้งสูตรเอง ผู้ใช้กี่คนก็แชร์ไฟล์เดียวกันได้
+            </p>
+          </Card>
           <div class="grid gap-6 md:grid-cols-3">
             <Card>
               <p class="text-sm text-muted">น้ำหนัก 400 · เนื้อหา</p>
@@ -403,6 +418,28 @@ const toc = [
             <FormField label="รายละเอียดงานที่อยากให้ปรับ" name="sg-note" as="textarea" optional />
           </div>
         </Card>
+      </Section>
+
+      <Section
+        id="layout"
+        kicker="Navbar · Section · Footer"
+        title="โครงหน้า"
+        description="สามชิ้นนี้ประกอบเป็นโครงของทุกหน้า หน้านี้ใช้ทั้งหมดอยู่แล้ว"
+        tone="surface"
+      >
+        <ul class="grid gap-4 md:grid-cols-3">
+          {
+            layoutParts.map((part) => (
+              <li>
+                <Card class="h-full">
+                  <p class="font-mono text-sm text-accent">{`<${part.name} />`}</p>
+                  <p class="mt-2 font-bold">{part.where}</p>
+                  <p class="mt-1 text-muted">{part.note}</p>
+                </Card>
+              </li>
+            ))
+          }
+        </ul>
       </Section>
     </main>
 
