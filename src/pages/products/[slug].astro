@@ -339,8 +339,11 @@ const isBundle = product.type === 'bundle';
   <div class="buy-bar lg:hidden" role="region" aria-label="สั่งซื้อ">
     <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 sm:px-8">
       <div class="min-w-0 flex-1">
-        <p class="truncate text-sm text-muted">{product.name}</p>
-        <p class="text-lg font-bold">{formatBaht(product.priceBaht)}</p>
+        <!-- ป้ายเตือนอยู่ในแถบนี้ด้วย ให้บนมือถือเห็นตลอดตั้งแต่เปิดหน้า (รูปแกลเลอรีกินจอแรกไปเกือบหมด) -->
+        <p class="truncate text-sm font-semibold text-accent">ใช้กับ Google Sheets เท่านั้น</p>
+        <p class="text-lg font-bold">
+          <span class="sr-only">ราคา </span>{formatBaht(product.priceBaht)}
+        </p>
       </div>
       {
         orderState === 'open' ? (

@@ -40,16 +40,31 @@ const counts: Record<ProductFilterKey, number> = {
 };
 const shown = active === 'all' ? products : products.filter((product) => product.type === active);
 
-const headings: Record<ProductFilterKey, { title: string; empty: string }> = {
-  all: { title: 'เทมเพลตทั้งหมด', empty: 'ยังไม่มีสินค้าบนหน้าร้าน กลับมาดูใหม่เร็วๆ นี้' },
-  single: { title: 'เทมเพลตแบบชิ้นเดียว', empty: 'ยังไม่มีเทมเพลตแบบชิ้นเดียว' },
-  bundle: { title: 'ชุดรวมสุดคุ้ม', empty: 'ยังไม่มีชุดรวม' },
+const headings: Record<ProductFilterKey, { title: string; description: string; empty: string }> = {
+  all: {
+    title: 'เทมเพลตทั้งหมด',
+    description:
+      'เทมเพลต Google Sheets ภาษาไทยทั้งหมดของร้าน ทั้งแบบชิ้นเดียวและชุดรวม สำหรับคนทำงานออฟฟิศ ซื้อแล้วใช้ได้ทันที',
+    empty: 'ยังไม่มีสินค้าบนหน้าร้าน กลับมาดูใหม่เร็วๆ นี้',
+  },
+  single: {
+    title: 'เทมเพลตแบบชิ้นเดียว',
+    description:
+      'เลือกซื้อเทมเพลต Google Sheets ทีละชิ้น เฉพาะงานที่ใช้จริง เช่น รายงานประจำสัปดาห์ ติดตามงานทีม สรุปวันลาและ OT',
+    empty: 'ยังไม่มีเทมเพลตแบบชิ้นเดียว',
+  },
+  bundle: {
+    title: 'ชุดรวมสุดคุ้ม',
+    description:
+      'ชุดรวมเทมเพลต Google Sheets หลายชิ้นในการซื้อครั้งเดียว ราคาชุดคิดจากราคาจริงของแต่ละชิ้น',
+    empty: 'ยังไม่มีชุดรวม',
+  },
 };
 ---
 
 <BaseLayout
   title={`${headings[active].title} | Medeow Sheets`}
-  description="เทมเพลต Google Sheets ภาษาไทยสำหรับคนทำงานออฟฟิศ เลือกซื้อทีละชิ้นหรือแบบชุดรวม ซื้อแล้วใช้ได้ทันที"
+  description={headings[active].description}
 >
   <AnnouncementBar message={settings.announcement} />
   <Navbar />
