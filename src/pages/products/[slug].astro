@@ -1,0 +1,394 @@
+---
+/**
+ * หน้าสินค้า /products/<slug> (ใช้ทั้งสินค้าชิ้นเดียวและชุดรวม)
+ * ทำงานฝั่งเซิร์ฟเวอร์ (prerender = false) + แคชสั้นตามงานที่ 5 (หน่วยความจำ 60 วินาที + Cache-Control)
+ *
+ * - slug มาจาก URL (ข้อมูลจากผู้ใช้) ตรวจด้วย zod ใน getProductBySlug() (กติกาข้อ 4)
+ * - ไม่พบสินค้า หรือเป็น draft (RLS ไม่ส่ง draft มาให้ anon อยู่แล้ว) → 404
+ * - ราคา ราคารวมถ้าซื้อแยก และส่วนที่ประหยัด คิดจากฐานข้อมูลฝั่งเซิร์ฟเวอร์เท่านั้น (กติกาข้อ 5)
+ * - ข้อความทุกช่องจากฐานข้อมูลแสดงแบบ escape ปกติ ห้ามใช้ set:html (กติกาข้อ 7)
+ * - status = coming_soon หรือ settings.shop_open = false → ปิดปุ่มสั่งซื้อ
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import AnnouncementBar from '../../components/AnnouncementBar.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import ProductGallery, { type GalleryImage } from '../../components/ProductGallery.astro';
+import YouTubeLite from '../../components/YouTubeLite.astro';
+import Alert from '../../components/ui/Alert.astro';
+import Badge from '../../components/ui/Badge.astro';
+import Button from '../../components/ui/Button.astro';
+import Card from '../../components/ui/Card.astro';
+import Container from '../../components/ui/Container.astro';
+import FAQ, { type FaqItem } from '../../components/ui/FAQ.astro';
+import Footer from '../../components/ui/Footer.astro';
+import Navbar from '../../components/ui/Navbar.astro';
+import PriceTag from '../../components/ui/PriceTag.astro';
+import { setShopPageCache } from '../../lib/cache';
+import {
+  formatBaht,
+  getBundleSummary,
+  getProductBySlug,
+  getProducts,
+  getPublicSettings,
+  getRelatedProducts,
+  loadShopData,
+  productMetaDescription,
+} from '../../lib/products';
+import { checkoutHref, productHref } from '../../config/site';
+
+export const prerender = false;
+
+const data = await loadShopData('product', async () => {
+  const [products, settings, product] = await Promise.all([
+    getProducts(),
+    getPublicSettings(),
+    getProductBySlug(Astro.params.slug),
+  ]);
+  const bundleSummary =
+    product?.type === 'bundle' ? await getBundleSummary({ slug: product.slug, products }) : null;
+  return { products, settings, product, bundleSummary };
+});
+if (data === null) return Astro.rewrite('/maintenance');
+
+const { products, settings, product, bundleSummary } = data;
+
+// ไม่พบ / เป็น draft → 404 (body ว่าง = Astro แสดงหน้า src/pages/404.astro ให้เอง)
+if (!product) return new Response(null, { status: 404 });
+
+// slug ตัวพิมพ์ใหญ่หรือมีช่องว่างท้าย → ส่งไปที่อยู่หลักของสินค้า (ไม่ให้มีหน้าซ้ำหลาย URL)
+if (Astro.params.slug !== product.slug) return Astro.redirect(productHref(product), 301);
+
+setShopPageCache(Astro.response.headers);
+
+/* ---------- สถานะการสั่งซื้อ ---------- */
+type OrderState = 'open' | 'coming_soon' | 'closed';
+const orderState: OrderState = !product.purchasable
+  ? 'coming_soon'
+  : !settings.shopOpen
+    ? 'closed'
+    : 'open';
+const orderLabel: Record<OrderState, string> = {
+  open: 'สั่งซื้อ',
+  coming_soon: 'เร็วๆ นี้',
+  closed: 'ปิดรับออร์เดอร์ชั่วคราว',
+};
+const orderNote: Record<OrderState, string | null> = {
+  open: settings.deliveryPromise
+    ? `จ่ายผ่าน QR พร้อมเพย์ ร้านส่งลิงก์ทางอีเมลภายใน ${settings.deliveryPromise} หลังตรวจยอดเงินเข้า`
+    : 'จ่ายผ่าน QR พร้อมเพย์ ร้านส่งลิงก์ทำสำเนาทางอีเมลหลังตรวจยอดเงินเข้า',
+  coming_soon: 'สินค้านี้ยังไม่เปิดขาย กลับมาดูใหม่เร็วๆ นี้',
+  closed: 'ร้านปิดรับออร์เดอร์ชั่วคราว ดูรายละเอียดได้ตามปกติ กลับมาสั่งซื้อได้ภายหลัง',
+};
+const checkoutUrl = checkoutHref(product);
+
+/* ---------- แกลเลอรี ---------- */
+const images: GalleryImage[] = [
+  { src: product.coverUrl, alt: product.coverIsPlaceholder ? '' : `ภาพปก ${product.name}` },
+  ...product.screenshots.map((src, index) => ({
+    src,
+    alt: `ภาพหน้าจอ ${product.name} ภาพที่ ${index + 1}`,
+  })),
+];
+
+/* ---------- ข้อความ ---------- */
+const toParagraphs = (text: string | null) =>
+  (text ?? '')
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+const descriptionParagraphs = toParagraphs(product.description);
+
+const detailLists = [
+  { id: 'features', title: 'ทำอะไรได้', items: product.features, mark: '✓' },
+  { id: 'includes', title: 'ได้อะไรบ้าง', items: product.includes, mark: '+' },
+  { id: 'requirements', title: 'ต้องมีอะไรก่อนใช้', items: product.requirements, mark: '•' },
+];
+
+const faqItems: FaqItem[] = product.faq.map((item) => ({ question: item.q, answer: item.a }));
+
+const related = getRelatedProducts(product, products, 2);
+const isBundle = product.type === 'bundle';
+---
+
+<BaseLayout title={`${product.name} | Medeow Sheets`} description={productMetaDescription(product)}>
+  <AnnouncementBar message={settings.announcement} />
+  <Navbar currentPath="/products" />
+
+  <main id="main" class="product-page">
+    <!-- ส่วนบน: แกลเลอรี + ชื่อ ราคา ปุ่มสั่งซื้อ -->
+    <section class="section--glow relative pt-6 pb-12 sm:pt-8 sm:pb-16" aria-labelledby="product-title">
+      <Container>
+        <nav aria-label="เส้นทาง" class="mb-6 text-sm">
+          <ol class="flex flex-wrap items-center gap-2 text-muted">
+            <li><a href="/products" class="underline-offset-4 hover:text-text hover:underline">สินค้า</a></li>
+            <li aria-hidden="true">/</li>
+            <li class="min-w-0 truncate text-text" aria-current="page">{product.name}</li>
+          </ol>
+        </nav>
+
+        <div class="grid gap-8 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
+          <ProductGallery images={images} firstIsPlaceholder={product.coverIsPlaceholder} />
+
+          <div class="lg:sticky lg:top-24 lg:self-start">
+            <div class="flex flex-wrap gap-2">
+              {isBundle && <Badge variant="accent">ชุดรวม {product.bundleItems.length} ชิ้น</Badge>}
+              {product.badge && <Badge variant="accent">{product.badge}</Badge>}
+              {orderState === 'coming_soon' && <Badge>เร็วๆ นี้</Badge>}
+            </div>
+
+            <h1 id="product-title" class="text-title mt-4">{product.name}</h1>
+            {product.tagline && <p class="mt-3 text-lg text-muted sm:text-xl">{product.tagline}</p>}
+
+            <div class="mt-6 flex flex-wrap items-center gap-4">
+              <PriceTag amount={product.priceBaht} compareAt={product.compareAtBaht} size="lg" />
+              {
+                bundleSummary && bundleSummary.savingsSatang > 0 && (
+                  <span class="font-bold text-accent">
+                    ประหยัด {formatBaht(bundleSummary.savingsBaht)} จากซื้อแยก
+                  </span>
+                )
+              }
+            </div>
+
+            <!-- ป้ายเตือนเด่นใกล้ราคา (ข้อความตายตัว ใช้กับทุกสินค้า) -->
+            <Alert variant="warning" class="mt-5">
+              <span class="font-bold">ใช้กับ Google Sheets เท่านั้น ต้องมีบัญชี Google</span>
+            </Alert>
+
+            <!-- ปุ่มสั่งซื้อ: จอใหญ่แสดงตรงนี้ จอมือถือเป็นแถบติดด้านล่างจอ (ดูท้ายหน้า) -->
+            <div class="mt-6 hidden lg:block">
+              {
+                orderState === 'open' ? (
+                  <Button href={checkoutUrl} size="lg" fullWidth>
+                    {orderLabel.open}
+                  </Button>
+                ) : (
+                  <Button size="lg" variant="secondary" fullWidth disabled>
+                    {orderLabel[orderState]}
+                  </Button>
+                )
+              }
+            </div>
+            <p class:list={['mt-3 text-muted', orderState !== 'open' && 'font-semibold text-text']}>
+              {orderNote[orderState]}
+            </p>
+
+            {
+              descriptionParagraphs.length > 0 && (
+                <div class="mt-8 grid gap-4 border-t border-border pt-6 text-lg">
+                  {descriptionParagraphs.map((paragraph) => (
+                    <p>{paragraph}</p>
+                  ))}
+                </div>
+              )
+            }
+          </div>
+        </div>
+      </Container>
+    </section>
+
+    <!-- ชุดรวม: รายการในชุด ราคารวมถ้าซื้อแยก และส่วนที่ประหยัด -->
+    {
+      isBundle && (
+        <section class="border-y border-border bg-surface/50 py-12 sm:py-16" aria-labelledby="bundle-items-title">
+          <Container>
+            <h2 id="bundle-items-title" class="text-title">ในชุดนี้มีอะไรบ้าง</h2>
+            {bundleSummary ? (
+              <div class="mt-8 grid gap-6 lg:grid-cols-[1.4fr_1fr] lg:items-start">
+                <ul class="grid gap-3">
+                  {bundleSummary.items.map((item) => (
+                    <li>
+                      <a
+                        href={productHref(item)}
+                        class="group flex items-center gap-4 rounded-card border border-border bg-surface p-3 transition-colors hover:border-accent/60 sm:p-4"
+                      >
+                        <img
+                          src={item.coverUrl}
+                          alt=""
+                          width="160"
+                          height="120"
+                          loading="lazy"
+                          decoding="async"
+                          class="aspect-[4/3] w-20 shrink-0 rounded-lg object-cover sm:w-24"
+                        />
+                        <span class="min-w-0 flex-1">
+                          <span class="block font-bold group-hover:text-accent">{item.name}</span>
+                          {item.tagline && <span class="mt-0.5 block text-sm text-muted">{item.tagline}</span>}
+                        </span>
+                        <span class="shrink-0 font-semibold">{formatBaht(item.priceBaht)}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+
+                <div class="rounded-card border border-border bg-bg p-5 sm:p-6">
+                  <dl class="grid gap-3">
+                    <div class="flex items-baseline justify-between gap-4">
+                      <dt class="text-muted">ราคารวมถ้าซื้อแยก</dt>
+                      <dd class="font-semibold">{formatBaht(bundleSummary.separateTotalBaht)}</dd>
+                    </div>
+                    <div class="flex items-center justify-between gap-4">
+                      <dt class="text-muted">ราคาชุดรวม</dt>
+                      <dd>
+                        <PriceTag amount={product.priceBaht} />
+                      </dd>
+                    </div>
+                    {bundleSummary.savingsSatang > 0 && (
+                      <div class="flex items-baseline justify-between gap-4 border-t border-border pt-3">
+                        <dt class="font-semibold">ประหยัด</dt>
+                        <dd class="text-xl font-bold text-accent">
+                          {formatBaht(bundleSummary.savingsBaht)} ({bundleSummary.savingsPercent}%)
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+              </div>
+            ) : (
+              // สินค้าบางชิ้นในชุดยังไม่เปิดบนหน้าร้าน (หรือข้อมูลไม่ครบ) จึงไม่แสดงตัวเลขที่อาจผิด
+              <p class="mt-6 text-muted">รายละเอียดสินค้าในชุดจะแสดงที่นี่เร็วๆ นี้</p>
+            )}
+          </Container>
+        </section>
+      )
+    }
+
+    <!-- คลิปสาธิต (โหลดเมื่อกด) -->
+    {
+      product.youtubeId && (
+        <section class="py-12 sm:py-16" aria-labelledby="demo-title">
+          <Container>
+            <h2 id="demo-title" class="text-title">ดูคลิปสาธิต</h2>
+            <YouTubeLite
+              youtubeId={product.youtubeId}
+              title={`คลิปสาธิต ${product.name}`}
+              class="mt-8 max-w-4xl"
+            />
+          </Container>
+        </section>
+      )
+    }
+
+    <!-- ทำอะไรได้ / ได้อะไรบ้าง / ต้องมีอะไรก่อนใช้ -->
+    <section class="py-12 sm:py-16" aria-label="รายละเอียดสินค้า">
+      <Container>
+        <div class="grid gap-5 lg:grid-cols-3">
+          {
+            detailLists.map((list) => (
+              <Card as="section" class="flex flex-col">
+                <h2 id={`${list.id}-title`} class="text-2xl font-bold">
+                  {list.title}
+                </h2>
+                {list.items.length > 0 ? (
+                  <ul class="mt-4 grid gap-3">
+                    {list.items.map((item) => (
+                      <li class="flex items-start gap-3">
+                        <span class="mt-0.5 w-4 shrink-0 text-center font-bold text-accent" aria-hidden="true">
+                          {list.mark}
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p class="mt-4 rounded-xl border border-dashed border-accent/60 p-4 font-semibold text-accent">
+                    TODO: ใส่ข้อมูล "{list.title}" ของสินค้านี้ในหลังบ้าน
+                  </p>
+                )}
+              </Card>
+            ))
+          }
+        </div>
+      </Container>
+    </section>
+
+    <!-- FAQ ของสินค้า -->
+    {
+      faqItems.length > 0 && (
+        <section class="border-t border-border bg-surface/50 py-12 sm:py-16" aria-labelledby="product-faq-title">
+          <Container>
+            <h2 id="product-faq-title" class="text-title">คำถามที่พบบ่อย</h2>
+            <FAQ items={faqItems} name="product-faq" exclusive class="mt-8 max-w-3xl" />
+          </Container>
+        </section>
+      )
+    }
+
+    <!-- สินค้าที่เกี่ยวข้อง -->
+    {
+      related.length > 0 && (
+        <section class="py-12 sm:py-16" aria-labelledby="related-title">
+          <Container>
+            <h2 id="related-title" class="text-title">สินค้าที่เกี่ยวข้อง</h2>
+            <ul class="mt-8 grid gap-6 sm:grid-cols-2 lg:max-w-4xl">
+              {related.map((item) => (
+                <li class="flex">
+                  <ProductCard product={item} href={productHref(item)} cta="ดูรายละเอียด" class="w-full" />
+                </li>
+              ))}
+            </ul>
+          </Container>
+        </section>
+      )
+    }
+  </main>
+
+  <Footer />
+
+  <!-- แถบสั่งซื้อติดด้านล่างจอ (เฉพาะจอเล็กกว่า lg) -->
+  <div class="buy-bar lg:hidden" role="region" aria-label="สั่งซื้อ">
+    <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 sm:px-8">
+      <div class="min-w-0 flex-1">
+        <p class="truncate text-sm text-muted">{product.name}</p>
+        <p class="text-lg font-bold">{formatBaht(product.priceBaht)}</p>
+      </div>
+      {
+        orderState === 'open' ? (
+          <Button href={checkoutUrl} class="shrink-0 px-6">
+            {orderLabel.open}
+          </Button>
+        ) : (
+          <Button variant="secondary" disabled class="shrink-0 px-4 text-sm sm:text-base">
+            {orderLabel[orderState]}
+          </Button>
+        )
+      }
+    </div>
+  </div>
+  <!-- เว้นที่ให้แถบด้านล่างไม่บังท้ายเว็บ -->
+  <div class="buy-bar-spacer lg:hidden" aria-hidden="true"></div>
+</BaseLayout>
+
+<style>
+  /* แสงส้มจางๆ หลังส่วนบน (แบบเดียวกับ Section tone="glow") */
+  .section--glow {
+    isolation: isolate;
+    overflow-x: clip;
+  }
+  .section--glow::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(50% 45% at 30% 40%, rgb(255 106 26 / 0.14), transparent 75%),
+      radial-gradient(30% 30% at 85% 15%, rgb(255 106 26 / 0.06), transparent 70%);
+    pointer-events: none;
+  }
+
+  .buy-bar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 30;
+    padding-top: 0.75rem;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--color-border);
+    background: rgb(11 11 12 / 0.94);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 -12px 30px -12px rgb(0 0 0 / 0.8);
+  }
+
+  .buy-bar-spacer {
+    height: calc(5.25rem + env(safe-area-inset-bottom));
+  }
+</style>

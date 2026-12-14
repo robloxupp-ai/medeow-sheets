@@ -100,8 +100,29 @@ export function formatBaht(baht: number): string {
   return `฿${new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 }).format(baht)}`;
 }
 
+/**
+ * ที่อยู่รูปที่ยอมให้แสดง: https://... หรือ path ในเว็บเอง (/images/...) เท่านั้น
+ * กัน javascript:, data:, http:// และ //โดเมนอื่น (ฐานข้อมูลตรวจ cover_url แบบหลวมๆ
+ * และไม่ได้ตรวจรูปแบบของ screenshots เลย จึงกรองซ้ำที่นี่ก่อนใส่ใน src/href)
+ * หมายเหตุ: รูปจากโดเมนอื่นนอกจาก Supabase จะถูก CSP (img-src) บล็อก ให้อัปโหลดเข้า bucket ของร้าน
+ */
+export function safeImageUrl(value: string | null | undefined): string | null {
+  const url = (value ?? '').trim();
+  if (!url || url.length > 500) return null;
+  if (url.startsWith('/')) {
+    return url.startsWith('//') || url.includes('\\') ? null : url;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function toProduct(row: ProductRow): Product {
-  const coverIsPlaceholder = !row.cover_url;
+  const cover = safeImageUrl(row.cover_url);
+  const coverIsPlaceholder = cover === null;
   return {
     id: row.id,
     slug: row.slug,
@@ -113,10 +134,11 @@ function toProduct(row: ProductRow): Product {
     compareAtSatang: row.compare_at_satang,
     compareAtBaht: row.compare_at_satang === null ? null : satangToBaht(row.compare_at_satang),
     badge: row.badge,
-    coverUrl:
-      row.cover_url ?? (row.type === 'bundle' ? PLACEHOLDER_COVER_BUNDLE : PLACEHOLDER_COVER),
+    coverUrl: cover ?? (row.type === 'bundle' ? PLACEHOLDER_COVER_BUNDLE : PLACEHOLDER_COVER),
     coverIsPlaceholder,
-    screenshots: row.screenshots,
+    screenshots: row.screenshots
+      .map((url) => safeImageUrl(url))
+      .filter((url): url is string => url !== null),
     youtubeId: row.youtube_id,
     features: row.features,
     includes: row.includes,
@@ -256,6 +278,51 @@ export async function getBundleSummary(
     savingsPercent:
       separateTotalSatang > 0 ? Math.floor((savingsSatang / separateTotalSatang) * 100) : 0,
   };
+}
+
+// ---------------------------------------------------------------------------
+// สินค้าที่เกี่ยวข้อง
+// ---------------------------------------------------------------------------
+
+/**
+ * สินค้าที่เกี่ยวข้อง (ไม่รวมตัวเอง) เรียงตามนี้:
+ *   1. ชุดรวมที่มีสินค้านี้อยู่ (ชวนซื้อทั้งชุด)
+ *   2. สินค้าที่ไม่ได้อยู่ในรายการของชุดนี้ (ถ้าดูชุดรวมอยู่ ไม่ต้องโชว์ชิ้นที่อยู่ในชุดซ้ำ)
+ *   3. ที่เหลือ ถ้ายังไม่ครบตามจำนวน
+ * ภายในแต่ละกลุ่มเรียงตาม sort_order เดิมของ products
+ */
+export function getRelatedProducts(product: Product, products: Product[], limit = 2): Product[] {
+  const others = products.filter((item) => item.slug !== product.slug);
+  const bundlesWithThis = others.filter(
+    (item) => item.type === 'bundle' && item.bundleItems.includes(product.slug),
+  );
+  const notInThisBundle = others.filter(
+    (item) => !bundlesWithThis.includes(item) && !product.bundleItems.includes(item.slug),
+  );
+  const rest = others.filter(
+    (item) => !bundlesWithThis.includes(item) && !notInThisBundle.includes(item),
+  );
+  return [...bundlesWithThis, ...notInThisBundle, ...rest].slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
+// ข้อความสำหรับ meta description
+// ---------------------------------------------------------------------------
+
+/** meta description จากข้อมูลสินค้า: tagline + description ตัดให้ไม่เกิน ~155 ตัวอักษร */
+export function productMetaDescription(product: Product): string {
+  const text = [product.tagline, product.description]
+    .filter((part): part is string => Boolean(part && part.trim()))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const fallback = `${product.name} เทมเพลต Google Sheets จาก Medeow Sheets`;
+  if (!text) return fallback;
+  if (text.length <= 155) return text;
+  // ตัดที่ช่องว่างสุดท้ายก่อนตัวที่ 155 (ภาษาไทยไม่เว้นวรรคระหว่างคำ ถ้าไม่มีช่องว่างเลยก็ตัดตรงๆ)
+  const cut = text.slice(0, 154);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trim()}…`;
 }
 
 // ---------------------------------------------------------------------------

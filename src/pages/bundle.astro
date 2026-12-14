@@ -1,0 +1,17 @@
+---
+/**
+ * /bundle (เมนู "ชุดรวม"): พาไปหน้าสินค้าของชุดรวมชุดแรกตาม sort_order
+ * ถ้ายังไม่มีชุดรวมบนหน้าร้าน พาไปหน้ารวมสินค้าที่กรองเฉพาะชุดรวม
+ * ใช้ 302 (ชั่วคราว) เพราะชุดแรกเปลี่ยนได้จากหลังบ้าน
+ */
+import { getProducts, loadShopData } from '../lib/products';
+import { productHref } from '../config/site';
+
+export const prerender = false;
+
+const products = await loadShopData('bundle', () => getProducts());
+if (products === null) return Astro.rewrite('/maintenance');
+
+const bundle = products.find((product) => product.type === 'bundle');
+return Astro.redirect(bundle ? productHref(bundle) : '/products?type=bundle', 302);
+---

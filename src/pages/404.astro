@@ -1,0 +1,35 @@
+---
+/**
+ * หน้า "ไม่พบหน้านี้" (404)
+ * เป็นไฟล์นิ่ง ใช้กับทุก URL ที่ไม่มีอยู่ และหน้าสินค้าที่ไม่พบหรือยังเป็น draft
+ * (หน้าสินค้าตอบ new Response(null, { status: 404 }) แล้ว Astro แสดงหน้านี้ให้เอง)
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Button from '../components/ui/Button.astro';
+import Footer from '../components/ui/Footer.astro';
+import Navbar from '../components/ui/Navbar.astro';
+---
+
+<BaseLayout
+  title="ไม่พบหน้านี้ | Medeow Sheets"
+  description="ไม่พบหน้าที่คุณหา ลองดูเทมเพลตทั้งหมดของร้าน"
+  noindex
+>
+  <div class="flex min-h-dvh flex-col">
+    <Navbar />
+    <main id="main" class="flex flex-1 items-center justify-center px-5 py-20">
+      <div class="w-full max-w-md text-center">
+        <p class="text-6xl font-bold text-accent sm:text-7xl">404</p>
+        <h1 class="mt-4 text-3xl font-bold sm:text-4xl">ไม่พบหน้านี้</h1>
+        <p class="mt-4 text-lg text-muted">
+          หน้านี้อาจถูกย้าย ยังไม่เปิดขาย หรือพิมพ์ที่อยู่ผิด
+        </p>
+        <div class="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+          <Button href="/products">ดูเทมเพลตทั้งหมด</Button>
+          <Button href="/" variant="secondary">กลับหน้าแรก</Button>
+        </div>
+      </div>
+    </main>
+    <Footer />
+  </div>
+</BaseLayout>

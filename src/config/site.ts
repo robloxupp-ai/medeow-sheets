@@ -58,7 +58,24 @@ export const homeVideo: { youtubeId: string | null; title: string } = {
   title: 'TODO: ชื่อคลิปจากช่อง @medeow',
 };
 
-/** ลิงก์ไปหน้าสินค้า: ชุดรวมไปหน้า /bundle สินค้าเดี่ยวไปหน้า /products/<slug> */
-export function productHref(product: { slug: string; type: 'single' | 'bundle' }): string {
-  return product.type === 'bundle' ? '/bundle' : `/products/${product.slug}`;
+/**
+ * ลิงก์ไปหน้าสินค้า /products/<slug> (ชุดรวมก็ใช้หน้าเดียวกัน)
+ * เมนู "ชุดรวม" (/bundle) พาไปหน้าชุดรวมชุดแรกให้เอง ดู src/pages/bundle.astro
+ */
+export function productHref(product: { slug: string }): string {
+  return `/products/${product.slug}`;
 }
+
+/** ลิงก์ไปหน้าสั่งซื้อของสินค้า (หน้า checkout ทำในงานที่ 9) */
+export function checkoutHref(product: { slug: string }): string {
+  return `/checkout/${product.slug}`;
+}
+
+/** หน้ารวมสินค้า กรองตามประเภท: ทั้งหมด / ชิ้นเดียว / ชุดรวม */
+export const productFilters = [
+  { key: 'all', label: 'ทั้งหมด', href: '/products' },
+  { key: 'single', label: 'ชิ้นเดียว', href: '/products?type=single' },
+  { key: 'bundle', label: 'ชุดรวม', href: '/products?type=bundle' },
+] as const;
+
+export type ProductFilterKey = (typeof productFilters)[number]['key'];

@@ -9,6 +9,7 @@
  * - ข้อความจากฐานข้อมูลแสดงแบบ escape ปกติ ไม่ใช้ set:html (กติกาข้อ 7)
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import AnnouncementBar from '../components/AnnouncementBar.astro';
 import Badge from '../components/ui/Badge.astro';
 import Button from '../components/ui/Button.astro';
 import Card from '../components/ui/Card.astro';
@@ -131,15 +132,7 @@ const faqItems: FaqItem[] = [
   title="Medeow Sheets | เทมเพลต Google Sheets สำหรับคนทำงานออฟฟิศ"
   description="เทมเพลต Google Sheets ภาษาไทยสำหรับคนทำงานออฟฟิศ รายงานประจำสัปดาห์ ติดตามงานทีม สรุปวันลาและ OT ซื้อแล้วใช้ได้ทันที"
 >
-  {
-    settings.announcement && (
-      <div class="bg-accent text-on-accent">
-        <p class="mx-auto max-w-6xl px-5 py-2 text-center text-sm font-semibold sm:px-8 sm:py-2.5 sm:text-base">
-          {settings.announcement}
-        </p>
-      </div>
-    )
-  }
+  <AnnouncementBar message={settings.announcement} />
 
   <Navbar />
 

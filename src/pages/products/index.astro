@@ -1,0 +1,117 @@
+---
+/**
+ * หน้ารวมสินค้า /products
+ * ทำงานฝั่งเซิร์ฟเวอร์ (prerender = false) + แคชสั้นตามงานที่ 5 (หน่วยความจำ 60 วินาที + Cache-Control)
+ *
+ * ปุ่มกรอง "ทั้งหมด / ชิ้นเดียว / ชุดรวม" เป็นลิงก์ ?type=... กรองที่เซิร์ฟเวอร์
+ * (ไม่ต้องใช้ JavaScript ใช้ได้แม้สคริปต์โหลดไม่ขึ้น และแชร์ลิงก์ที่กรองแล้วได้)
+ * ค่า ?type มาจากผู้ใช้ ตรวจด้วย zod ก่อน ค่าแปลกๆ = แสดงทั้งหมด (กติกาข้อ 4)
+ */
+import { z } from 'zod';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import AnnouncementBar from '../../components/AnnouncementBar.astro';
+import ProductCard from '../../components/ProductCard.astro';
+import Alert from '../../components/ui/Alert.astro';
+import Footer from '../../components/ui/Footer.astro';
+import Navbar from '../../components/ui/Navbar.astro';
+import Section from '../../components/ui/Section.astro';
+import { setShopPageCache } from '../../lib/cache';
+import { getProducts, getPublicSettings, loadShopData } from '../../lib/products';
+import { productFilters, productHref, type ProductFilterKey } from '../../config/site';
+
+export const prerender = false;
+
+const data = await loadShopData('products', async () => {
+  const [products, settings] = await Promise.all([getProducts(), getPublicSettings()]);
+  return { products, settings };
+});
+if (data === null) return Astro.rewrite('/maintenance');
+setShopPageCache(Astro.response.headers);
+
+const { products, settings } = data;
+
+const typeParam = z.enum(['single', 'bundle']).safeParse(Astro.url.searchParams.get('type'));
+const active: ProductFilterKey = typeParam.success ? typeParam.data : 'all';
+
+const counts: Record<ProductFilterKey, number> = {
+  all: products.length,
+  single: products.filter((product) => product.type === 'single').length,
+  bundle: products.filter((product) => product.type === 'bundle').length,
+};
+const shown = active === 'all' ? products : products.filter((product) => product.type === active);
+
+const headings: Record<ProductFilterKey, { title: string; empty: string }> = {
+  all: { title: 'เทมเพลตทั้งหมด', empty: 'ยังไม่มีสินค้าบนหน้าร้าน กลับมาดูใหม่เร็วๆ นี้' },
+  single: { title: 'เทมเพลตแบบชิ้นเดียว', empty: 'ยังไม่มีเทมเพลตแบบชิ้นเดียว' },
+  bundle: { title: 'ชุดรวมสุดคุ้ม', empty: 'ยังไม่มีชุดรวม' },
+};
+---
+
+<BaseLayout
+  title={`${headings[active].title} | Medeow Sheets`}
+  description="เทมเพลต Google Sheets ภาษาไทยสำหรับคนทำงานออฟฟิศ เลือกซื้อทีละชิ้นหรือแบบชุดรวม ซื้อแล้วใช้ได้ทันที"
+>
+  <AnnouncementBar message={settings.announcement} />
+  <Navbar />
+
+  <main id="main">
+    <Section
+      id="products"
+      kicker="สินค้า"
+      title={headings[active].title}
+      description="เทมเพลต Google Sheets ใช้ได้ทันที ทำสำเนาเข้าไดรฟ์ของคุณแล้วเริ่มใช้งานได้เลย"
+      level={1}
+      tone="glow"
+    >
+      <nav aria-label="กรองสินค้าตามประเภท" class="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">
+        <ul class="inline-flex gap-1 rounded-full border border-border bg-surface p-1">
+          {
+            productFilters.map((filter) => (
+              <li>
+                <a
+                  href={filter.href}
+                  aria-current={filter.key === active ? 'page' : undefined}
+                  class="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 font-bold text-muted transition-colors hover:text-text aria-[current=page]:bg-accent aria-[current=page]:text-on-accent sm:px-5"
+                >
+                  {filter.label}
+                  <span class="text-sm font-semibold opacity-80">({counts[filter.key]})</span>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+
+      {
+        !settings.shopOpen && (
+          <Alert variant="warning" title="ปิดรับออร์เดอร์ชั่วคราว" class="mt-6 max-w-2xl">
+            ดูรายละเอียดสินค้าได้ตามปกติ แต่ยังสั่งซื้อไม่ได้ในตอนนี้
+          </Alert>
+        )
+      }
+
+      {
+        shown.length > 0 ? (
+          <ul class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {shown.map((product, index) => (
+              <li class="flex">
+                <ProductCard
+                  product={product}
+                  href={productHref(product)}
+                  headingLevel={2}
+                  eager={index < 2}
+                  cta="ดูรายละเอียด"
+                  class="w-full"
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="mt-8 text-lg text-muted">{headings[active].empty}</p>
+        )
+      }
+    </Section>
+  </main>
+
+  <Footer />
+</BaseLayout>

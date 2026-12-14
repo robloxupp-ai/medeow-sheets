@@ -1,0 +1,298 @@
+---
+/**
+ * แกลเลอรีรูปปก + ภาพหน้าจอของสินค้า กดรูปแล้วดูภาพใหญ่ได้
+ *
+ * - ภาพใหญ่ใช้ <dialog> (เบราว์เซอร์จัดการโฟกัส ปุ่ม Esc และพื้นหลังทึบให้เอง)
+ * - ถ้า JavaScript ไม่ทำงาน ทุกรูปเป็นลิงก์ธรรมดาที่เปิดไฟล์รูปเต็มแทน
+ * - สคริปต์อยู่ในไฟล์แยก (Astro bundle ให้) เพราะ CSP ไม่อนุญาตสคริปต์ inline
+ * - ที่อยู่รูปผ่าน safeImageUrl() ใน src/lib/products.ts มาแล้ว (https:// หรือ /path เท่านั้น)
+ */
+export interface GalleryImage {
+  src: string;
+  alt: string;
+}
+
+interface Props {
+  images: GalleryImage[];
+  /** true = รูปแรกเป็นรูป placeholder (ไม่ต้องให้กดดูภาพใหญ่) */
+  firstIsPlaceholder?: boolean;
+  class?: string;
+}
+
+const { images, firstIsPlaceholder = false, class: className } = Astro.props;
+const [main, ...thumbs] = images;
+const zoomable = images.filter((_, index) => !(index === 0 && firstIsPlaceholder));
+const canZoom = zoomable.length > 0;
+// index ในรายการภาพที่ซูมได้ (รูป placeholder ไม่นับ)
+const zoomIndex = (index: number) => (firstIsPlaceholder ? index - 1 : index);
+---
+
+<div class:list={['gallery', className]} data-gallery>
+  {
+    main && (
+      <div class="gallery__main relative overflow-hidden rounded-card border border-border bg-bg shadow-lift">
+        {firstIsPlaceholder ? (
+          <img
+            src={main.src}
+            alt={main.alt}
+            width="1200"
+            height="900"
+            loading="eager"
+            decoding="async"
+            class="aspect-[4/3] size-full object-cover"
+          />
+        ) : (
+          <a
+            href={main.src}
+            class="gallery__item group block"
+            data-gallery-item
+            data-index={zoomIndex(0)}
+          >
+            <img
+              src={main.src}
+              alt={main.alt}
+              width="1200"
+              height="900"
+              loading="eager"
+              decoding="async"
+              class="aspect-[4/3] size-full object-cover transition duration-300 ease-out group-hover:scale-[1.02]"
+            />
+            <span class="gallery__zoom" aria-hidden="true">ดูภาพใหญ่</span>
+            <span class="sr-only">ดูภาพใหญ่: {main.alt}</span>
+          </a>
+        )}
+      </div>
+    )
+  }
+
+  {
+    thumbs.length > 0 && (
+      <ul class="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-4" aria-label="ภาพหน้าจอ">
+        {thumbs.map((image, offset) => (
+          <li>
+            <a
+              href={image.src}
+              class="gallery__item group block overflow-hidden rounded-xl border border-border bg-bg transition-colors hover:border-accent/60"
+              data-gallery-item
+              data-index={zoomIndex(offset + 1)}
+            >
+              <img
+                src={image.src}
+                alt={image.alt}
+                width="400"
+                height="300"
+                loading="lazy"
+                decoding="async"
+                class="aspect-[4/3] size-full object-cover transition duration-300 ease-out group-hover:scale-[1.04]"
+              />
+              <span class="sr-only">ดูภาพใหญ่</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  {
+    canZoom && (
+      <dialog class="lightbox" data-lightbox aria-label="ภาพขยาย">
+        <div class="lightbox__inner">
+          <img data-lightbox-img src="" alt="" class="lightbox__img" />
+          <div class="lightbox__bar">
+            <p class="lightbox__caption" data-lightbox-caption />
+            <div class="flex items-center gap-2">
+              {zoomable.length > 1 && (
+                <>
+                  <button type="button" class="lightbox__btn" data-lightbox-prev>
+                    <span aria-hidden="true">←</span>
+                    <span class="sr-only">ภาพก่อนหน้า</span>
+                  </button>
+                  <span class="min-w-12 text-center text-sm text-muted" data-lightbox-count />
+                  <button type="button" class="lightbox__btn" data-lightbox-next>
+                    <span aria-hidden="true">→</span>
+                    <span class="sr-only">ภาพถัดไป</span>
+                  </button>
+                </>
+              )}
+              <button type="button" class="lightbox__btn lightbox__btn--close" data-lightbox-close>
+                <span aria-hidden="true">×</span>
+                <span class="sr-only">ปิดภาพขยาย</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </dialog>
+    )
+  }
+</div>
+
+<script>
+  function setup(gallery: HTMLElement) {
+    const dialog = gallery.querySelector<HTMLDialogElement>('[data-lightbox]');
+    const img = dialog?.querySelector<HTMLImageElement>('[data-lightbox-img]');
+    if (!dialog || !img || typeof dialog.showModal !== 'function') return;
+
+    const items = Array.from(gallery.querySelectorAll<HTMLAnchorElement>('[data-gallery-item]')).sort(
+      (a, b) => Number(a.dataset.index) - Number(b.dataset.index),
+    );
+    const caption = dialog.querySelector<HTMLElement>('[data-lightbox-caption]');
+    const count = dialog.querySelector<HTMLElement>('[data-lightbox-count]');
+    let current = 0;
+
+    const show = (index: number) => {
+      current = (index + items.length) % items.length;
+      const item = items[current];
+      const thumb = item.querySelector('img');
+      img.src = item.href;
+      img.alt = thumb?.alt ?? '';
+      if (caption) caption.textContent = thumb?.alt ?? '';
+      if (count) count.textContent = `${current + 1} / ${items.length}`;
+    };
+
+    items.forEach((item, index) => {
+      item.addEventListener('click', (event) => {
+        // เปิดแท็บใหม่ด้วย Ctrl/Cmd/Shift/กลางเมาส์ ให้ทำงานแบบลิงก์ปกติ
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+        event.preventDefault();
+        show(index);
+        dialog.showModal();
+      });
+    });
+
+    dialog.querySelector('[data-lightbox-prev]')?.addEventListener('click', () => show(current - 1));
+    dialog.querySelector('[data-lightbox-next]')?.addEventListener('click', () => show(current + 1));
+    dialog.querySelector('[data-lightbox-close]')?.addEventListener('click', () => dialog.close());
+
+    // กดพื้นที่มืดรอบภาพ = ปิด
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+
+    dialog.addEventListener('keydown', (event) => {
+      if (items.length < 2) return;
+      if (event.key === 'ArrowLeft') show(current - 1);
+      if (event.key === 'ArrowRight') show(current + 1);
+    });
+
+    // ปัดซ้ายขวาบนมือถือ
+    let touchX: number | null = null;
+    dialog.addEventListener('touchstart', (event) => {
+      touchX = event.touches[0]?.clientX ?? null;
+    }, { passive: true });
+    dialog.addEventListener('touchend', (event) => {
+      if (touchX === null || items.length < 2) return;
+      const dx = (event.changedTouches[0]?.clientX ?? touchX) - touchX;
+      if (Math.abs(dx) > 50) show(current + (dx < 0 ? 1 : -1));
+      touchX = null;
+    });
+
+    dialog.addEventListener('close', () => {
+      img.removeAttribute('src');
+    });
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-gallery]').forEach(setup);
+</script>
+
+<style>
+  .gallery__item:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .gallery__zoom {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    padding: 0.2rem 0.8rem;
+    border-radius: 999px;
+    background: rgb(11 11 12 / 0.8);
+    border: 1px solid var(--color-border);
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-text);
+  }
+
+  .lightbox {
+    width: 100%;
+    max-width: min(72rem, 100vw);
+    max-height: 100dvh;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+  }
+  .lightbox::backdrop {
+    background: rgb(0 0 0 / 0.88);
+  }
+
+  .lightbox__inner {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.75rem;
+  }
+
+  .lightbox__img {
+    width: 100%;
+    max-height: calc(100dvh - 6rem);
+    object-fit: contain;
+    border-radius: 0.75rem;
+    background: var(--color-bg);
+  }
+
+  .lightbox__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .lightbox__caption {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-muted);
+    font-size: 0.875rem;
+  }
+
+  .lightbox__btn {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.5;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+  .lightbox__btn:hover {
+    border-color: rgb(255 106 26 / 0.6);
+    background: var(--color-surface-2);
+  }
+  .lightbox__btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .lightbox__btn--close {
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  .lightbox__btn--close:hover {
+    background: var(--color-accent-hover);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gallery__item img {
+      transition: none;
+    }
+  }
+</style>

@@ -1,0 +1,21 @@
+---
+/**
+ * แถบประกาศสีส้มบนสุดของหน้า (ข้อความจาก settings.announcement ในหลังบ้าน)
+ * ไม่มีข้อความ = ไม่แสดงอะไร / ข้อความแสดงแบบ escape ปกติ (ห้ามใช้ set:html กติกาข้อ 7)
+ */
+interface Props {
+  message: string | null;
+}
+
+const { message } = Astro.props;
+---
+
+{
+  message && (
+    <div class="bg-accent text-on-accent">
+      <p class="mx-auto max-w-6xl px-5 py-2 text-center text-sm font-semibold sm:px-8 sm:py-2.5 sm:text-base">
+        {message}
+      </p>
+    </div>
+  )
+}
