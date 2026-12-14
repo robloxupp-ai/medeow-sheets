@@ -31,3 +31,6 @@ Thumbs.db
 desktop.ini
 .idea/
 *.swp
+
+# แผนงานส่วนตัว (repo เป็นสาธารณะ เก็บไว้ในเครื่องเท่านั้น)
+docs/medeow-sheets-full-plan.md
