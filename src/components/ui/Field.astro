@@ -1,0 +1,97 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+/**
+ * ตัวช่องกรอกเปล่าๆ (input / textarea / select) ใช้ผ่าน FormField เป็นหลัก
+ * ฟอนต์ 16px ขึ้นไปเสมอ (iPhone จะไม่ซูมหน้าเองตอนแตะช่อง) และสูงอย่างน้อย 48px ให้แตะง่าย
+ */
+export interface FieldOption {
+  value: string;
+  label: string;
+}
+
+type Props = {
+  name: string;
+  id?: string;
+  as?: 'input' | 'textarea' | 'select';
+  /** ตัวเลือกสำหรับ as="select" */
+  options?: FieldOption[];
+  /** ข้อความตัวเลือกแรกที่ยังไม่ได้เลือก (select) */
+  placeholderOption?: string;
+  rows?: number;
+  invalid?: boolean;
+  class?: string;
+} & Omit<HTMLAttributes<'input'>, 'class' | 'name' | 'id'>;
+
+const {
+  name,
+  id = name,
+  as = 'input',
+  options = [],
+  placeholderOption,
+  rows = 4,
+  invalid = false,
+  value,
+  class: className,
+  ...rest
+} = Astro.props;
+
+const controlClass = [
+  'block w-full rounded-xl border bg-surface-2 px-4 py-3 text-base text-text',
+  'transition duration-150 focus:outline-none focus:ring-2 focus:ring-accent/60',
+  'disabled:cursor-not-allowed disabled:opacity-60',
+  invalid ? 'border-danger focus:border-danger' : 'border-border hover:border-muted/50 focus:border-accent',
+  className,
+];
+---
+
+{
+  as === 'textarea' ? (
+    <textarea
+      id={id}
+      name={name}
+      rows={rows}
+      aria-invalid={invalid ? 'true' : undefined}
+      class:list={[controlClass, 'min-h-28 leading-relaxed']}
+      {...(rest as HTMLAttributes<'textarea'>)}
+    >
+      {value}
+    </textarea>
+  ) : as === 'select' ? (
+    <div class="relative">
+      <select
+        id={id}
+        name={name}
+        aria-invalid={invalid ? 'true' : undefined}
+        class:list={[controlClass, 'min-h-12 cursor-pointer appearance-none pe-11']}
+        {...(rest as HTMLAttributes<'select'>)}
+      >
+        {placeholderOption && (
+          <option value="" selected={!value}>
+            {placeholderOption}
+          </option>
+        )}
+        {options.map((option) => (
+          <option value={option.value} selected={option.value === value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <span
+        class="pointer-events-none absolute inset-y-0 end-4 grid place-items-center text-muted"
+        aria-hidden="true"
+      >
+        ▾
+      </span>
+    </div>
+  ) : (
+    <input
+      id={id}
+      name={name}
+      value={value}
+      aria-invalid={invalid ? 'true' : undefined}
+      class:list={[controlClass, 'min-h-12']}
+      {...rest}
+    />
+  )
+}

@@ -1,0 +1,121 @@
+---
+/**
+ * คำถามที่พบบ่อย ใช้ <details> กดเปิดปิด (ไม่ต้องใช้ JavaScript)
+ * คำตอบเป็นข้อความธรรมดา ขึ้นบรรทัดว่าง = ย่อหน้าใหม่ (ห้ามส่ง HTML เข้ามา ตามกติกาข้อ 7)
+ * exclusive = เปิดได้ทีละข้อ (เบราว์เซอร์ที่ไม่รองรับจะเปิดได้หลายข้อ ซึ่งก็ยังใช้งานได้)
+ */
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
+
+interface Props {
+  items: FaqItem[];
+  /** ชื่อกลุ่ม ใช้คู่กับ exclusive (ต้องไม่ซ้ำกับ FAQ อื่นในหน้าเดียวกัน) */
+  name?: string;
+  exclusive?: boolean;
+  class?: string;
+}
+
+const { items, name = 'faq', exclusive = false, class: className } = Astro.props;
+
+const toParagraphs = (text: string) =>
+  text
+    .split(/\n\s*\n/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+---
+
+<div class:list={['faq flex flex-col gap-3', className]}>
+  {
+    items.map((item) => (
+      <details class="faq__item" name={exclusive ? name : undefined}>
+        <summary class="faq__question">
+          <span>{item.question}</span>
+          <span class="faq__icon" aria-hidden="true" />
+        </summary>
+        <div class="faq__answer">
+          {toParagraphs(item.answer).map((paragraph) => (
+            <p>{paragraph}</p>
+          ))}
+        </div>
+      </details>
+    ))
+  }
+</div>
+
+<style>
+  .faq__item {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    transition:
+      border-color 0.2s ease,
+      background-color 0.2s ease;
+  }
+
+  .faq__item[open] {
+    border-color: rgb(255 106 26 / 0.45);
+    background: var(--color-surface-2);
+  }
+
+  .faq__question {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 3.5rem;
+    padding: 0.9rem 1.1rem;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+    border-radius: var(--radius-card);
+  }
+  .faq__question::-webkit-details-marker {
+    display: none;
+  }
+  .faq__question:hover {
+    color: var(--color-accent);
+  }
+
+  /* ไอคอนบวก หมุนเป็นกากบาทตอนเปิด */
+  .faq__icon {
+    position: relative;
+    flex-shrink: 0;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--color-border);
+    transition:
+      transform 0.2s ease,
+      background-color 0.2s ease;
+  }
+  .faq__icon::before,
+  .faq__icon::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 0.75rem;
+    height: 2px;
+    margin: -1px 0 0 -0.375rem;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .faq__icon::after {
+    transform: rotate(90deg);
+  }
+  .faq__item[open] .faq__icon {
+    transform: rotate(45deg);
+    background: var(--color-accent);
+    border-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  .faq__answer {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0 1.1rem 1.1rem;
+    color: var(--color-muted);
+  }
+</style>

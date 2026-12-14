@@ -1,0 +1,28 @@
+---
+/** ป้ายเล็ก เช่น "ใหม่", "เร็วๆ นี้", "ชุดรวม" (ห้ามใช้ทำป้าย "ขายดี" ถ้ายังไม่มียอดขายจริง) */
+type Variant = 'accent' | 'neutral' | 'success' | 'danger';
+
+interface Props {
+  variant?: Variant;
+  class?: string;
+}
+
+const { variant = 'neutral', class: className } = Astro.props;
+
+const variants: Record<Variant, string> = {
+  accent: 'border-accent/40 bg-accent/10 text-accent',
+  neutral: 'border-border bg-surface-2 text-muted',
+  success: 'border-success/40 bg-success/10 text-success',
+  danger: 'border-danger/40 bg-danger/10 text-danger',
+};
+---
+
+<span
+  class:list={[
+    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm font-bold leading-none',
+    variants[variant],
+    className,
+  ]}
+>
+  <slot />
+</span>

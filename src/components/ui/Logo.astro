@@ -1,0 +1,55 @@
+---
+/**
+ * โลโก้ตัวอักษร "Medeow Sheets" (คำว่า Sheets เป็นสีส้ม มีขีดใต้แบบเส้นเซลล์ตาราง)
+ * TODO: ถ้ามีโลโก้รูปจริงในอนาคต เปลี่ยนที่ไฟล์นี้ไฟล์เดียว
+ */
+interface Props {
+  href?: string;
+  class?: string;
+}
+
+const { href = '/', class: className } = Astro.props;
+---
+
+<a href={href} class:list={['logo', className]} aria-label="Medeow Sheets หน้าแรก">
+  <span class="logo__word">Medeow</span>
+  <span class="logo__word logo__word--accent">Sheets</span>
+</a>
+
+<style>
+  .logo {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.3em;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    color: var(--color-text);
+    text-decoration: none;
+    white-space: nowrap;
+    border-radius: 0.5rem;
+  }
+
+  .logo__word--accent {
+    position: relative;
+    color: var(--color-accent);
+  }
+
+  /* ขีดใต้คำว่า Sheets แบ่งเป็นช่องเหมือนเซลล์ตาราง */
+  .logo__word--accent::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -0.2em;
+    height: 0.14em;
+    border-radius: 999px;
+    background: repeating-linear-gradient(
+      90deg,
+      var(--color-accent) 0 calc(25% - 2px),
+      transparent calc(25% - 2px) 25%
+    );
+    opacity: 0.7;
+  }
+</style>

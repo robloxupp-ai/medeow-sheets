@@ -1,0 +1,147 @@
+---
+/**
+ * แถบเมนูด้านบน: โลโก้ + เมนูหลัก + ปุ่ม "ดูเทมเพลต"
+ * บนมือถือเมนูพับเก็บด้วย <details> (ไม่ใช้ JavaScript จึงผ่าน CSP และกดได้แม้สคริปต์โหลดไม่ขึ้น)
+ */
+import Button from './Button.astro';
+import Container from './Container.astro';
+import Logo from './Logo.astro';
+import { mainNav, primaryCta } from '../../config/site';
+
+interface Props {
+  /** path ของหน้าปัจจุบัน ไว้ไฮไลต์เมนู (ค่าเริ่มต้นอ่านจาก URL) */
+  currentPath?: string;
+}
+
+const { currentPath = Astro.url.pathname } = Astro.props;
+
+const isCurrent = (href: string) =>
+  currentPath === href || (href !== '/' && currentPath.startsWith(`${href}/`));
+---
+
+<header class="navbar sticky top-0 z-40 border-b border-border/80 bg-bg/90 backdrop-blur-md">
+  <Container class="flex h-16 items-center justify-between gap-3 sm:h-18">
+    <Logo />
+
+    <nav aria-label="เมนูหลัก" class="hidden md:block">
+      <ul class="flex items-center gap-1">
+        {
+          mainNav.map((item) => (
+            <li>
+              <a
+                href={item.href}
+                aria-current={isCurrent(item.href) ? 'page' : undefined}
+                class="inline-flex min-h-11 items-center rounded-full px-4 font-semibold text-muted transition-colors hover:bg-surface hover:text-text aria-[current=page]:text-accent"
+              >
+                {item.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="flex items-center gap-2">
+      <!-- จอแคบมาก (ต่ำกว่า 360px) ซ่อนปุ่มนี้ไว้ ยังกดได้จากในเมนูพับ -->
+      <div class="max-[359px]:hidden">
+        <Button href={primaryCta.href} class="px-4">{primaryCta.label}</Button>
+      </div>
+
+      <details class="navbar__mobile md:hidden">
+        <summary
+          class="grid size-12 cursor-pointer place-items-center rounded-full border border-border bg-surface text-text transition-colors hover:border-accent/60"
+        >
+          <span class="sr-only">เปิดหรือปิดเมนู</span>
+          <span class="navbar__burger" aria-hidden="true"><span></span></span>
+        </summary>
+
+        <div class="navbar__panel border-b border-border bg-bg shadow-lift">
+          <Container class="py-4">
+            <nav aria-label="เมนูหลัก (มือถือ)">
+              <ul class="flex flex-col">
+                {
+                  mainNav.map((item) => (
+                    <li>
+                      <a
+                        href={item.href}
+                        aria-current={isCurrent(item.href) ? 'page' : undefined}
+                        class="flex min-h-13 items-center justify-between rounded-xl px-3 text-lg font-semibold text-text transition-colors hover:bg-surface aria-[current=page]:text-accent"
+                      >
+                        {item.label}
+                        <span class="text-muted" aria-hidden="true">→</span>
+                      </a>
+                    </li>
+                  ))
+                }
+              </ul>
+              <Button href={primaryCta.href} fullWidth size="lg" class="mt-4">
+                {primaryCta.label}
+              </Button>
+            </nav>
+          </Container>
+        </div>
+      </details>
+    </div>
+  </Container>
+</header>
+
+<style>
+  .navbar__mobile > summary {
+    list-style: none;
+  }
+  .navbar__mobile > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* แผงเมนูกางลงใต้แถบ (header เป็น sticky จึงเป็นจุดอ้างอิงของ absolute) */
+  .navbar__panel {
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+  }
+
+  /* ไอคอนสามขีด กลายเป็นกากบาทตอนเปิด */
+  .navbar__burger,
+  .navbar__burger::before,
+  .navbar__burger::after,
+  .navbar__burger > span {
+    display: block;
+    width: 1.25rem;
+    height: 2px;
+    border-radius: 999px;
+    background: currentColor;
+    transition:
+      transform 0.2s ease,
+      opacity 0.2s ease;
+  }
+  .navbar__burger {
+    position: relative;
+    background: transparent;
+  }
+  .navbar__burger::before,
+  .navbar__burger::after {
+    content: '';
+    position: absolute;
+    left: 0;
+  }
+  .navbar__burger::before {
+    top: -6px;
+  }
+  .navbar__burger::after {
+    top: 6px;
+  }
+  .navbar__mobile[open] .navbar__burger > span {
+    opacity: 0;
+  }
+  .navbar__mobile[open] .navbar__burger::before {
+    transform: translateY(6px) rotate(45deg);
+  }
+  .navbar__mobile[open] .navbar__burger::after {
+    transform: translateY(-6px) rotate(-45deg);
+  }
+  .navbar__mobile[open] > summary {
+    border-color: var(--color-accent);
+  }
+</style>

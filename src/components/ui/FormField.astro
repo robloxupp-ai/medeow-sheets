@@ -1,0 +1,56 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+import Field, { type FieldOption } from './Field.astro';
+
+/**
+ * ช่องกรอกครบชุด: ป้ายชื่อ + ช่องกรอก + คำแนะนำ + ข้อความ error
+ * error ต้องเป็นข้อความที่ลูกค้าเข้าใจ ห้ามบอกรายละเอียดภายในระบบ (กติกาข้อ 10)
+ * การตรวจข้อมูลจริงทำฝั่งเซิร์ฟเวอร์ด้วย zod เสมอ (กติกาข้อ 4) ฝั่งเบราว์เซอร์แค่ช่วยเตือน
+ */
+type Props = {
+  label: string;
+  name: string;
+  id?: string;
+  as?: 'input' | 'textarea' | 'select';
+  options?: FieldOption[];
+  placeholderOption?: string;
+  rows?: number;
+  hint?: string;
+  error?: string;
+  /** แสดงคำว่า "(ไม่บังคับ)" ต่อท้ายป้ายชื่อ */
+  optional?: boolean;
+  class?: string;
+} & Omit<HTMLAttributes<'input'>, 'class' | 'name' | 'id'>;
+
+const { label, name, id = name, hint, error, optional = false, required, class: className, ...rest } =
+  Astro.props;
+
+const hintId = hint ? `${id}-hint` : undefined;
+const errorId = error ? `${id}-error` : undefined;
+const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
+---
+
+<div class:list={['flex flex-col gap-2', className]}>
+  <label for={id} class="font-semibold text-text">
+    {label}
+    {required && <span class="text-accent" aria-hidden="true"> *</span>}
+    {optional && !required && <span class="font-normal text-muted"> (ไม่บังคับ)</span>}
+  </label>
+  <Field
+    id={id}
+    name={name}
+    required={required}
+    invalid={Boolean(error)}
+    aria-describedby={describedBy}
+    {...rest}
+  />
+  {hint && <p id={hintId} class="text-muted">{hint}</p>}
+  {
+    error && (
+      <p id={errorId} class="flex items-start gap-2 font-semibold text-danger">
+        <span aria-hidden="true">!</span>
+        {error}
+      </p>
+    )
+  }
+</div>

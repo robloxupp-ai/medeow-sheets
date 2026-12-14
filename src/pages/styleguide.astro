@@ -1,0 +1,411 @@
+---
+/**
+ * หน้ารวมระบบดีไซน์ สำหรับเจ้าของร้านและคนทำเว็บ (ไม่ให้ Google เก็บ)
+ * ข้อมูลสินค้าและราคาในหน้านี้เป็นตัวอย่างเพื่อดูหน้าตาเท่านั้น ไม่ใช่ราคาจริง
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Alert from '../components/ui/Alert.astro';
+import Badge from '../components/ui/Badge.astro';
+import Button from '../components/ui/Button.astro';
+import Card from '../components/ui/Card.astro';
+import FAQ from '../components/ui/FAQ.astro';
+import Footer from '../components/ui/Footer.astro';
+import FormField from '../components/ui/FormField.astro';
+import Navbar from '../components/ui/Navbar.astro';
+import PriceTag from '../components/ui/PriceTag.astro';
+import ProductShelf from '../components/ui/ProductShelf.astro';
+import Section from '../components/ui/Section.astro';
+import StepList from '../components/ui/StepList.astro';
+import { colors, type ColorToken } from '../config/design-tokens';
+import { contrastRatio, mix, wcagLevel } from '../lib/contrast';
+
+/* ---------- สี ---------- */
+// ชื่อคลาสต้องเขียนเต็ม Tailwind ถึงจะหาเจอตอน build (ห้ามต่อสตริงชื่อคลาส)
+const swatches: { token: ColorToken; className: string; use: string }[] = [
+  { token: 'bg', className: 'bg-bg', use: 'พื้นหลังหลัก' },
+  { token: 'surface', className: 'bg-surface', use: 'การ์ด กล่อง' },
+  { token: 'surface-2', className: 'bg-surface-2', use: 'ชี้เมาส์ ช่องกรอก' },
+  { token: 'border', className: 'bg-border', use: 'เส้นขอบ' },
+  { token: 'text', className: 'bg-text', use: 'ตัวอักษรหลัก' },
+  { token: 'muted', className: 'bg-muted', use: 'ตัวอักษรรอง' },
+  { token: 'accent', className: 'bg-accent', use: 'ปุ่มหลัก ราคา ไฮไลต์' },
+  { token: 'accent-hover', className: 'bg-accent-hover', use: 'ปุ่มตอนชี้เมาส์' },
+  { token: 'success', className: 'bg-success', use: 'ข้อความสำเร็จ' },
+  { token: 'danger', className: 'bg-danger', use: 'ผิดพลาด คำเตือน' },
+];
+
+// คู่สีตัวอักษร/พื้นหลังที่ใช้จริงในคอมโพเนนต์ คำนวณความต่างตอน build
+const pairs: { fg: string; bg: string; fgHex: string; bgHex: string; where: string; sample: string }[] = [
+  { fg: 'text', bg: 'bg', fgHex: colors.text, bgHex: colors.bg, where: 'เนื้อหาหลัก', sample: 'text-text bg-bg' },
+  { fg: 'text', bg: 'surface-2', fgHex: colors.text, bgHex: colors['surface-2'], where: 'ช่องกรอก การ์ดตอนชี้', sample: 'text-text bg-surface-2' },
+  { fg: 'muted', bg: 'bg', fgHex: colors.muted, bgHex: colors.bg, where: 'ข้อความรอง', sample: 'text-muted bg-bg' },
+  { fg: 'muted', bg: 'surface', fgHex: colors.muted, bgHex: colors.surface, where: 'ข้อความรองในการ์ด', sample: 'text-muted bg-surface' },
+  { fg: 'muted', bg: 'surface-2', fgHex: colors.muted, bgHex: colors['surface-2'], where: 'คำตอบ FAQ คำแนะนำ', sample: 'text-muted bg-surface-2' },
+  { fg: 'accent', bg: 'bg', fgHex: colors.accent, bgHex: colors.bg, where: 'ลิงก์ หัวข้อเล็ก', sample: 'text-accent bg-bg' },
+  { fg: 'accent', bg: 'surface-2', fgHex: colors.accent, bgHex: colors['surface-2'], where: 'ไฮไลต์บนการ์ด', sample: 'text-accent bg-surface-2' },
+  { fg: 'on-accent', bg: 'accent', fgHex: colors['on-accent'], bgHex: colors.accent, where: 'ตัวอักษรบนปุ่มหลัก', sample: 'text-on-accent bg-accent' },
+  { fg: 'on-accent', bg: 'accent-hover', fgHex: colors['on-accent'], bgHex: colors['accent-hover'], where: 'ปุ่มหลักตอนชี้เมาส์', sample: 'text-on-accent bg-accent-hover' },
+  { fg: 'success', bg: 'bg', fgHex: colors.success, bgHex: colors.bg, where: 'ข้อความสำเร็จ', sample: 'text-success bg-bg' },
+  { fg: 'danger', bg: 'bg', fgHex: colors.danger, bgHex: colors.bg, where: 'ข้อความ error', sample: 'text-danger bg-bg' },
+  { fg: 'danger', bg: 'surface', fgHex: colors.danger, bgHex: colors.surface, where: 'error ใต้ช่องกรอกบนการ์ด', sample: 'text-danger bg-surface' },
+  { fg: 'text', bg: 'danger 10%', fgHex: colors.text, bgHex: mix(colors.danger, colors.bg, 0.1), where: 'ข้อความในกล่อง danger', sample: 'text-text bg-danger/10' },
+  { fg: 'text', bg: 'accent 10%', fgHex: colors.text, bgHex: mix(colors.accent, colors.bg, 0.1), where: 'ข้อความในกล่อง warning', sample: 'text-text bg-accent/10' },
+  { fg: 'accent', bg: 'accent 10%', fgHex: colors.accent, bgHex: mix(colors.accent, colors.bg, 0.1), where: 'ป้าย Badge สีส้ม', sample: 'text-accent bg-accent/10' },
+].map((pair) => {
+  const ratio = contrastRatio(pair.fgHex, pair.bgHex);
+  return { ...pair, ratio, level: wcagLevel(ratio) };
+});
+
+const allPass = pairs.every((pair) => pair.ratio >= 4.5);
+
+// คู่สีที่ห้ามใช้กับตัวอักษร (ไม่ผ่าน AA) แสดงไว้ให้คนทำเว็บรู้
+const avoidPairs = [
+  { label: 'ตัวอักษรขาวบนพื้นส้ม', fgHex: '#ffffff', bgHex: colors.accent, instead: 'ใช้ text-on-accent (สีเข้ม) บนพื้นส้ม' },
+  { label: 'ตัวอักษรแดงบนพื้น surface-2', fgHex: colors.danger, bgHex: colors['surface-2'], instead: 'วางข้อความ error บนพื้น bg หรือ surface' },
+].map((pair) => ({ ...pair, ratio: contrastRatio(pair.fgHex, pair.bgHex) }));
+
+/* ---------- ข้อมูลตัวอย่าง (ไม่ใช่ราคาจริง) ---------- */
+const sampleProducts = [
+  {
+    title: 'รายงานประจำสัปดาห์',
+    summary: 'ตัวอย่างคำอธิบายสั้น',
+    label: 'Google Sheets',
+    href: '#shelf',
+    price: 199,
+    tone: 'orange' as const,
+    badge: 'ใหม่',
+  },
+  {
+    title: 'ติดตามงานทีม',
+    label: 'Google Sheets',
+    href: '#shelf',
+    price: 199,
+    tone: 'graphite' as const,
+  },
+  {
+    title: 'สรุปลา/OT',
+    label: 'Google Sheets',
+    href: '#shelf',
+    price: null,
+    tone: 'sand' as const,
+  },
+  {
+    title: 'ชุดรวม 3 ชิ้น',
+    label: 'ชุดรวม 3 ชิ้น',
+    href: '#shelf',
+    price: 499,
+    compareAt: 597,
+    tone: 'ember' as const,
+    badge: 'ชุดรวม',
+  },
+];
+
+const sampleSteps = [
+  { title: 'เลือกเทมเพลต', description: 'กดดูรายละเอียดและตัวอย่างหน้าตาไฟล์' },
+  { title: 'สแกน QR พร้อมเพย์', description: 'QR มียอดเงินในตัว ไม่ต้องพิมพ์ยอดเอง' },
+  { title: 'แนบสลิป', description: 'อัปโหลดสลิปในหน้าสั่งซื้อ' },
+  { title: 'รับลิงก์ทางอีเมล', description: 'หลังร้านตรวจยอดแล้ว (TODO: ระบุระยะเวลาจริง)' },
+];
+
+const sampleFaq = [
+  {
+    question: 'ต้องมีโปรแกรมอะไรบ้าง',
+    answer: 'ใช้บัญชี Google ฟรีก็เปิดได้ ทำสำเนาเข้า Google Drive ของคุณเองแล้วใช้ได้ทันที',
+  },
+  {
+    question: 'จ่ายเงินแล้วได้ไฟล์อย่างไร',
+    answer:
+      'ร้านตรวจยอดเงินเข้าแล้วส่งลิงก์ทำสำเนาไปทางอีเมลที่กรอกไว้\n\nTODO: ใส่ระยะเวลาส่งไฟล์จริงของร้าน',
+  },
+  {
+    question: 'ใช้บนมือถือได้ไหม',
+    answer: 'เปิดดูและกรอกข้อมูลในแอป Google Sheets บนมือถือได้ แต่การตั้งค่าครั้งแรกทำบนคอมพิวเตอร์จะสะดวกกว่า',
+  },
+];
+
+const productOptions = [
+  { value: 'weekly-report', label: 'รายงานประจำสัปดาห์' },
+  { value: 'team-tracker', label: 'ติดตามงานทีม' },
+  { value: 'leave-ot', label: 'สรุปลา/OT' },
+];
+
+const toc = [
+  ['colors', 'สี'],
+  ['contrast', 'ความต่างของสี'],
+  ['type', 'ตัวอักษร'],
+  ['buttons', 'ปุ่ม'],
+  ['badges', 'ป้าย'],
+  ['cards', 'การ์ด'],
+  ['prices', 'ป้ายราคา'],
+  ['shelf', 'ชั้นวางสินค้า'],
+  ['steps', 'ขั้นตอน'],
+  ['faq', 'คำถามที่พบบ่อย'],
+  ['alerts', 'กล่องแจ้งเตือน'],
+  ['forms', 'ช่องกรอก'],
+] as const;
+---
+
+<BaseLayout
+  title="ระบบดีไซน์ | Medeow Sheets"
+  description="สี ตัวอักษร และคอมโพเนนต์ที่ทุกหน้าของ Medeow Sheets ใช้ร่วมกัน"
+  noindex
+>
+  <div class="flex min-h-dvh flex-col">
+    <Navbar />
+
+    <main id="main">
+      <Section
+        id="intro"
+        level={1}
+        kicker="สำหรับทีมทำเว็บ"
+        title="ระบบดีไซน์"
+        description="สี ตัวอักษร และชิ้นส่วนหน้าเว็บที่ทุกหน้าใช้ร่วมกัน ข้อมูลสินค้าและราคาในหน้านี้เป็นตัวอย่างเพื่อดูหน้าตาเท่านั้น"
+        tone="glow"
+      >
+        <nav aria-label="สารบัญ">
+          <ul class="flex flex-wrap gap-2">
+            {
+              toc.map(([id, label]) => (
+                <li>
+                  <a
+                    href={`#${id}`}
+                    class="inline-flex min-h-11 items-center rounded-full border border-border bg-surface px-4 font-semibold text-muted transition-colors hover:border-accent/60 hover:text-text"
+                  >
+                    {label}
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+        </nav>
+      </Section>
+
+      <Section id="colors" kicker="Tokens" title="สี" description="ใช้ผ่านชื่อ token เท่านั้น เช่น bg-surface, text-muted, border-border">
+        <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          {
+            swatches.map((swatch) => (
+              <li class="overflow-hidden rounded-card border border-border bg-surface">
+                <div class:list={['h-20 border-b border-border', swatch.className]} />
+                <div class="p-3">
+                  <p class="font-bold">{swatch.token}</p>
+                  <p class="font-mono text-sm text-muted uppercase">{colors[swatch.token]}</p>
+                  <p class="mt-1 text-sm text-muted">{swatch.use}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ul>
+      </Section>
+
+      <Section
+        id="contrast"
+        kicker="WCAG 2.x"
+        title="ความต่างของสี"
+        description="คำนวณตอน build จากค่าสีจริง ตัวอักษรปกติต้องได้ 4.5:1 ขึ้นไป (AA)"
+        tone="surface"
+      >
+        {
+          allPass ? (
+            <Alert variant="success" title="ทุกคู่สีผ่าน AA สำหรับตัวอักษรปกติ">
+              คู่สีด้านล่างคือที่คอมโพเนนต์ใช้จริง
+            </Alert>
+          ) : (
+            <Alert variant="danger" title="มีคู่สีที่ไม่ผ่าน AA">
+              ดูแถวที่ขึ้นว่าไม่ผ่าน แล้วปรับสีใน global.css และ design-tokens.ts
+            </Alert>
+          )
+        }
+        <div class="mt-6 overflow-x-auto rounded-card border border-border">
+          <table class="w-full min-w-[34rem] text-left">
+            <caption class="sr-only">คู่สีตัวอักษรและพื้นหลังพร้อมค่าความต่าง</caption>
+            <thead class="bg-surface-2 text-sm text-muted">
+              <tr>
+                <th scope="col" class="px-4 py-3 font-semibold">ตัวอย่าง</th>
+                <th scope="col" class="px-4 py-3 font-semibold">ตัวอักษร / พื้น</th>
+                <th scope="col" class="px-4 py-3 font-semibold">ใช้ที่</th>
+                <th scope="col" class="px-4 py-3 font-semibold">ค่า</th>
+              </tr>
+            </thead>
+            <tbody>
+              {
+                pairs.map((pair) => (
+                  <tr class="border-t border-border">
+                    <td class="px-4 py-3">
+                      <span class:list={['inline-block rounded-lg px-3 py-1 font-semibold', pair.sample]}>ตัวอย่าง Aa</span>
+                    </td>
+                    <td class="px-4 py-3">
+                      {pair.fg} / {pair.bg}
+                    </td>
+                    <td class="px-4 py-3 text-muted">{pair.where}</td>
+                    <td class="px-4 py-3 whitespace-nowrap">
+                      <span class="font-bold">{pair.ratio.toFixed(2)}:1</span>{' '}
+                      <Badge variant={pair.ratio >= 4.5 ? 'success' : 'danger'}>{pair.level}</Badge>
+                    </td>
+                  </tr>
+                ))
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="mt-10 text-lg font-bold">คู่สีที่ห้ามใช้กับตัวอักษร</h3>
+        <ul class="mt-4 grid gap-3 md:grid-cols-2">
+          {
+            avoidPairs.map((pair) => (
+              <li class="rounded-card border border-border bg-bg p-4">
+                <p class="font-semibold">
+                  {pair.label} <span class="text-danger">({pair.ratio.toFixed(2)}:1 ไม่ผ่าน)</span>
+                </p>
+                <p class="mt-1 text-muted">{pair.instead}</p>
+              </li>
+            ))
+          }
+        </ul>
+        <p class="mt-4 text-muted">ปุ่มที่ปิดใช้งาน (disabled) ตั้งใจให้จางกว่า WCAG ยกเว้นให้ส่วนที่กดไม่ได้</p>
+      </Section>
+
+      <Section id="type" kicker="IBM Plex Sans Thai" title="ตัวอักษร" description="เนื้อหา 16px ขึ้นไป ระยะบรรทัด 1.7 ให้สระบนล่างภาษาไทยไม่ชนกัน">
+        <div class="grid gap-6">
+          <Card>
+            <p class="text-sm text-muted">text-display · 700</p>
+            <p class="text-display">เทมเพลตพร้อมใช้</p>
+          </Card>
+          <Card>
+            <p class="text-sm text-muted">text-title · 700</p>
+            <p class="text-title">รายงานประจำสัปดาห์</p>
+          </Card>
+          <div class="grid gap-6 md:grid-cols-3">
+            <Card>
+              <p class="text-sm text-muted">น้ำหนัก 400 · เนื้อหา</p>
+              <p class="mt-2">ทำสำเนาเข้า Google Drive แล้วใช้ได้ทันที ไม่ต้องตั้งสูตรเอง</p>
+            </Card>
+            <Card>
+              <p class="text-sm text-muted">น้ำหนัก 600 · เมนู ป้ายชื่อ</p>
+              <p class="mt-2 font-semibold">ทำสำเนาเข้า Google Drive แล้วใช้ได้ทันที</p>
+            </Card>
+            <Card>
+              <p class="text-sm text-muted">น้ำหนัก 700 · หัวข้อ ปุ่ม</p>
+              <p class="mt-2 font-bold">ทำสำเนาเข้า Google Drive แล้วใช้ได้ทันที</p>
+            </Card>
+          </div>
+        </div>
+      </Section>
+
+      <Section id="buttons" kicker="Button" title="ปุ่ม" tone="surface">
+        <div class="flex flex-wrap items-center gap-3">
+          <Button>ดูเทมเพลต</Button>
+          <Button variant="secondary">ดูตัวอย่างไฟล์</Button>
+          <Button variant="ghost">ยกเลิก</Button>
+          <Button size="lg">สั่งซื้อเลย</Button>
+          <Button disabled>ปิดใช้งาน</Button>
+        </div>
+        <div class="mt-6 max-w-sm">
+          <Button fullWidth size="lg">ปุ่มเต็มความกว้าง (มือถือ)</Button>
+        </div>
+      </Section>
+
+      <Section id="badges" kicker="Badge" title="ป้าย">
+        <div class="flex flex-wrap gap-3">
+          <Badge variant="accent">ใหม่</Badge>
+          <Badge>เร็วๆ นี้</Badge>
+          <Badge variant="success">ชำระแล้ว</Badge>
+          <Badge variant="danger">สลิปไม่ถูกต้อง</Badge>
+        </div>
+      </Section>
+
+      <Section id="cards" kicker="Card" title="การ์ด" tone="surface">
+        <div class="grid gap-5 md:grid-cols-3">
+          <Card>
+            <h3 class="text-lg font-bold">การ์ดปกติ</h3>
+            <p class="mt-2 text-muted">พื้น surface มุมโค้ง 16px</p>
+          </Card>
+          <Card glow>
+            <h3 class="text-lg font-bold">การ์ดเรืองแสง</h3>
+            <p class="mt-2 text-muted">ใช้กับสิ่งที่อยากให้เด่น เช่น ชุดรวม</p>
+          </Card>
+          <Card interactive>
+            <h3 class="text-lg font-bold">การ์ดชี้เมาส์ได้</h3>
+            <p class="mt-2 text-muted">ยกขึ้นและเรืองแสงตอนชี้เมาส์</p>
+          </Card>
+        </div>
+      </Section>
+
+      <Section id="prices" kicker="PriceTag" title="ป้ายราคา" description="ราคาจริงต้องดึงจากฐานข้อมูลฝั่งเซิร์ฟเวอร์เสมอ ตัวเลขด้านล่างเป็นตัวอย่าง">
+        <div class="flex flex-wrap items-center gap-6">
+          <PriceTag amount={199} />
+          <PriceTag amount={499} compareAt={597} />
+          <PriceTag amount={null} />
+          <PriceTag amount={199} compareAt={299} size="lg" />
+        </div>
+      </Section>
+
+      <Section
+        id="shelf"
+        kicker="ProductShelf"
+        title="ชั้นวางสินค้า"
+        description="กล่องสินค้ายืนบนแผ่นชั้น มีแสงส้มด้านหลัง ตัวอย่างหน้าตาเท่านั้น ไม่ใช่ราคาจริง"
+        tone="glow"
+      >
+        <ProductShelf products={sampleProducts} columns={4} label="ตัวอย่างชั้นวางสินค้า" />
+      </Section>
+
+      <Section id="steps" kicker="StepList" title="ขั้นตอน" tone="surface">
+        <div class="grid gap-12">
+          <StepList steps={sampleSteps} />
+          <div>
+            <p class="mb-6 text-sm text-muted">layout="row" (เรียงแนวนอนบนจอกว้าง)</p>
+            <StepList steps={sampleSteps} layout="row" />
+          </div>
+        </div>
+      </Section>
+
+      <Section id="faq" kicker="FAQ" title="คำถามที่พบบ่อย">
+        <FAQ items={sampleFaq} exclusive name="styleguide-faq" class="max-w-3xl" />
+      </Section>
+
+      <Section id="alerts" kicker="Alert" title="กล่องแจ้งเตือน" tone="surface">
+        <div class="grid max-w-3xl gap-4">
+          <Alert variant="info" title="ข้อมูล">ลิงก์ทำสำเนาจะส่งไปที่อีเมลที่กรอกไว้</Alert>
+          <Alert variant="warning" title="ตรวจยอดก่อนโอน">ยอดใน QR ต้องตรงกับยอดในหน้าสั่งซื้อ</Alert>
+          <Alert variant="danger" title="อัปโหลดสลิปไม่สำเร็จ">กรุณาลองใหม่อีกครั้ง หรือใช้ไฟล์ JPG/PNG</Alert>
+          <Alert variant="success">ได้รับสลิปแล้ว ร้านจะตรวจและส่งไฟล์ให้ทางอีเมล</Alert>
+        </div>
+      </Section>
+
+      <Section id="forms" kicker="FormField" title="ช่องกรอก" description="ป้ายชื่อ + ช่องกรอก + คำแนะนำ + ข้อความ error (ตัวอย่างนี้ไม่ได้ส่งข้อมูลไปไหน)">
+        <Card class="max-w-2xl">
+          <div class="grid gap-6">
+            <FormField label="ชื่อ" name="sg-name" autocomplete="name" required />
+            <FormField
+              label="อีเมลสำหรับรับไฟล์"
+              name="sg-email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              placeholder="name@example.com"
+              hint="ลิงก์ทำสำเนาเทมเพลตจะส่งไปที่อีเมลนี้"
+              required
+            />
+            <FormField
+              label="เบอร์โทร"
+              name="sg-phone"
+              type="tel"
+              value="08"
+              error="กรุณากรอกเบอร์โทร 10 หลัก"
+            />
+            <FormField
+              label="สินค้าที่สนใจ"
+              name="sg-product"
+              as="select"
+              options={productOptions}
+              placeholderOption="เลือกสินค้า"
+            />
+            <FormField label="รายละเอียดงานที่อยากให้ปรับ" name="sg-note" as="textarea" optional />
+          </div>
+        </Card>
+      </Section>
+    </main>
+
+    <Footer />
+  </div>
+</BaseLayout>

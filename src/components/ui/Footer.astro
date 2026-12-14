@@ -1,0 +1,86 @@
+---
+/**
+ * ท้ายเว็บ: ลิงก์ช่วยเหลือ ลิงก์นโยบาย ช่อง YouTube และอีเมลติดต่อ
+ * อีเมลอ่านจาก PUBLIC_CONTACT_EMAIL (ไม่พิมพ์ในโค้ด) ถ้ายังไม่ตั้งจะแสดง TODO ให้เห็นชัด
+ */
+import Container from './Container.astro';
+import Logo from './Logo.astro';
+import { getContactEmail, helpLinks, policyLinks, SITE_NAME, youtube } from '../../config/site';
+
+const contactEmail = getContactEmail();
+const year = new Date().getFullYear();
+
+const linkClass =
+  'inline-flex min-h-11 items-center text-muted underline-offset-4 transition-colors hover:text-text hover:underline';
+---
+
+<footer class="mt-auto border-t border-border bg-surface/40">
+  <Container class="grid grid-cols-2 gap-x-6 gap-y-10 py-12 lg:grid-cols-[1.4fr_1fr_1fr_1fr] lg:py-16">
+    <div class="col-span-2 max-w-xs lg:col-span-1">
+      <Logo />
+      <p class="mt-4 text-muted">เทมเพลต Google Sheets ใช้ได้ทันที สำหรับคนทำงานออฟฟิศ</p>
+    </div>
+
+    <nav aria-labelledby="footer-help">
+      <h2 id="footer-help" class="text-base font-bold text-text">ช่วยเหลือ</h2>
+      <ul class="mt-3">
+        {
+          helpLinks.map((link) => (
+            <li>
+              <a href={link.href} class={linkClass}>
+                {link.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <nav aria-labelledby="footer-policy">
+      <h2 id="footer-policy" class="text-base font-bold text-text">นโยบาย</h2>
+      <ul class="mt-3">
+        {
+          policyLinks.map((link) => (
+            <li>
+              <a href={link.href} class={linkClass}>
+                {link.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    <div class="col-span-2 lg:col-span-1">
+      <h2 class="text-base font-bold text-text">ติดต่อและติดตาม</h2>
+      <ul class="mt-3">
+        <li>
+          <a href={youtube.href} class={linkClass} target="_blank" rel="noopener noreferrer">
+            YouTube {youtube.handle}
+            <span class="sr-only"> (เปิดในแท็บใหม่)</span>
+            <span aria-hidden="true" class="ms-1">↗</span>
+          </a>
+        </li>
+        <li>
+          {
+            contactEmail ? (
+              <a href={`mailto:${contactEmail}`} class={linkClass}>
+                {contactEmail}
+              </a>
+            ) : (
+              <span class="mt-2 inline-block rounded-lg border border-dashed border-accent/60 px-2 py-1 text-sm font-semibold text-accent">
+                TODO: ใส่อีเมลติดต่อ (PUBLIC_CONTACT_EMAIL)
+              </span>
+            )
+          }
+        </li>
+      </ul>
+    </div>
+  </Container>
+
+  <div class="border-t border-border">
+    <Container class="py-5 text-sm text-muted">
+      {`© ${year} ${SITE_NAME}`}
+    </Container>
+  </div>
+</footer>

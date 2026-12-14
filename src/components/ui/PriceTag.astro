@@ -1,0 +1,102 @@
+---
+/**
+ * ป้ายราคาแบบป้ายแขวนสินค้า
+ * amount ต้องมาจากฐานข้อมูลฝั่งเซิร์ฟเวอร์เสมอ (กติกาข้อ 5) ห้ามพิมพ์ราคาตายตัวในหน้าเว็บ
+ * ไม่ใส่ amount = แสดง "เร็วๆ นี้"
+ */
+interface Props {
+  amount?: number | null;
+  /** ราคาก่อนลด (ถ้ามี) */
+  compareAt?: number | null;
+  size?: 'md' | 'lg';
+  class?: string;
+}
+
+const { amount, compareAt, size = 'md', class: className } = Astro.props;
+
+const formatBaht = (value: number) =>
+  new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 }).format(value);
+
+const hasPrice = typeof amount === 'number' && Number.isFinite(amount);
+const showCompare = hasPrice && typeof compareAt === 'number' && compareAt > (amount as number);
+---
+
+<span class:list={['price-tag', size === 'lg' && 'price-tag--lg', className]}>
+  <span class="price-tag__hole" aria-hidden="true"></span>
+  {
+    hasPrice ? (
+      <span class="price-tag__body">
+        {showCompare && (
+          <s class="price-tag__compare">
+            <span class="sr-only">ราคาปกติ </span>฿{formatBaht(compareAt as number)}
+          </s>
+        )}
+        <span class="price-tag__amount">
+          <span class="sr-only">ราคา </span>฿{formatBaht(amount as number)}
+        </span>
+      </span>
+    ) : (
+      <span class="price-tag__body price-tag__soon">เร็วๆ นี้</span>
+    )
+  }
+</span>
+
+<style>
+  .price-tag {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.9rem 0.45rem 0.7rem;
+    border-radius: 0.5rem 0.9rem 0.9rem 0.5rem;
+    background: var(--color-text);
+    color: var(--color-bg);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.2;
+    box-shadow: var(--shadow-lift);
+    /* เส้นประรอบป้าย ให้ดูเป็นป้ายกระดาษ */
+    outline: 1px dashed rgb(11 11 12 / 0.25);
+    outline-offset: -4px;
+  }
+
+  .price-tag--lg {
+    padding: 0.7rem 1.2rem 0.7rem 0.9rem;
+    font-size: 1.5rem;
+  }
+  .price-tag--lg .price-tag__compare {
+    font-size: 1rem;
+  }
+
+  .price-tag__hole {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: var(--color-bg);
+    box-shadow: inset 0 0 0 2px rgb(255 106 26 / 0.8);
+    flex-shrink: 0;
+  }
+
+  .price-tag__body {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .price-tag__amount {
+    color: var(--color-bg);
+  }
+
+  /* ราคาเดิมขีดฆ่า: เทาเข้มทึบ ผ่านเกณฑ์ความต่างของสี AA บนป้ายสีขาว */
+  .price-tag__compare {
+    font-size: 0.875rem;
+    font-weight: 400;
+    color: #52525b;
+    text-decoration-thickness: 1.5px;
+  }
+
+  .price-tag__soon {
+    font-size: 0.9375rem;
+    color: #3f3f46;
+  }
+</style>

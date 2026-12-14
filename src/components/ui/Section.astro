@@ -1,0 +1,80 @@
+---
+/**
+ * ส่วนหนึ่งของหน้า: ระยะบนล่าง + จัดกลางจอ + หัวข้อ (ถ้าใส่ title)
+ * tone: default = พื้นปกติ, surface = พื้นเทาเข้มแยกส่วน, glow = แสงส้มไล่สีจางๆ ด้านหลัง (ใช้กับส่วนโชว์สินค้า)
+ */
+import Container from './Container.astro';
+import SectionHeading from './SectionHeading.astro';
+
+interface Props {
+  id?: string;
+  kicker?: string;
+  title?: string;
+  description?: string;
+  align?: 'left' | 'center';
+  /** 1 = หัวข้อหลักของหน้า (ใช้ได้ครั้งเดียวต่อหน้า) */
+  level?: 1 | 2 | 3;
+  tone?: 'default' | 'surface' | 'glow';
+  class?: string;
+}
+
+const {
+  id,
+  kicker,
+  title,
+  description,
+  align = 'left',
+  level = 2,
+  tone = 'default',
+  class: className,
+} = Astro.props;
+
+const headingId = title ? `${id ?? 'section'}-title` : undefined;
+---
+
+<section
+  id={id}
+  aria-labelledby={id && headingId ? headingId : undefined}
+  class:list={[
+    'section relative py-14 sm:py-20 lg:py-24',
+    tone === 'surface' && 'border-y border-border bg-surface/50',
+    tone === 'glow' && 'section--glow',
+    className,
+  ]}
+>
+  <Container class="relative">
+    {
+      title && (
+        <SectionHeading
+          id={id ? headingId : undefined}
+          kicker={kicker}
+          title={title}
+          description={description}
+          align={align}
+          level={level}
+        />
+      )
+    }
+    <div class:list={[title && 'mt-10 sm:mt-12']}>
+      <slot />
+    </div>
+  </Container>
+</section>
+
+<style>
+  /* แสงส้มไล่สีจางๆ ด้านหลัง ไม่บังการคลิก */
+  .section--glow {
+    isolation: isolate;
+    overflow-x: clip;
+  }
+  .section--glow::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      radial-gradient(55% 45% at 50% 60%, rgb(255 106 26 / 0.16), transparent 75%),
+      radial-gradient(30% 30% at 85% 20%, rgb(255 106 26 / 0.07), transparent 70%);
+    pointer-events: none;
+  }
+</style>

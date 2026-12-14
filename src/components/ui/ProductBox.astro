@@ -1,0 +1,275 @@
+---
+/**
+ * กล่องสินค้า 3 มิติ (วาดด้วย CSS ล้วน ไม่ใช้รูป) หน้าปกเป็นลายตารางแบบสเปรดชีต ออกแบบเฉพาะร้านนี้
+ * มีหน้าปก + สันข้าง + ด้านบน + เงาตกบนชั้น และหันมุมเล็กน้อยให้เห็นความหนาของกล่อง
+ * ใช้แทนรูปสินค้าไปก่อน เมื่อมีรูปปกจริงแล้วค่อยเพิ่ม prop รูปในงานถัดไป
+ * decorative = เป็นภาพประกอบ (ชื่อสินค้ามีอยู่ที่อื่นแล้ว) โปรแกรมอ่านหน้าจอจะข้ามไป
+ */
+type Tone = 'orange' | 'ember' | 'sand' | 'graphite';
+
+interface Props {
+  title: string;
+  /** ประเภทสินค้า เช่น "Google Sheets", "ชุดรวม 3 ชิ้น" */
+  label?: string;
+  tone?: Tone;
+  href?: string;
+  /**
+   * ทิศที่กล่องหัน: none = หันขวาเล็กน้อย (เห็นสันขวา), left = หันซ้าย (เห็นสันซ้าย), right = หันขวามากขึ้น
+   */
+  tilt?: 'left' | 'right' | 'none';
+  decorative?: boolean;
+  class?: string;
+}
+
+const {
+  title,
+  label = 'Google Sheets',
+  tone = 'orange',
+  href,
+  tilt = 'none',
+  decorative = false,
+  class: className,
+} = Astro.props;
+const Tag = href && !decorative ? 'a' : 'div';
+---
+
+<Tag
+  href={Tag === 'a' ? href : undefined}
+  aria-hidden={decorative ? 'true' : undefined}
+  class:list={['product-box', `product-box--${tone}`, `product-box--turn-${tilt}`, className]}
+>
+  <span class="product-box__shadow" aria-hidden="true"></span>
+  <span class="product-box__body">
+    <span class="product-box__face product-box__top" aria-hidden="true"></span>
+    <span class="product-box__face product-box__side product-box__side--left" aria-hidden="true"></span>
+    <span class="product-box__face product-box__side product-box__side--right" aria-hidden="true"></span>
+    <span class="product-box__face product-box__front">
+      <span class="product-box__tabs" aria-hidden="true">
+        <span></span><span></span><span></span>
+      </span>
+      <span class="product-box__grid" aria-hidden="true"></span>
+      <span class="product-box__title">{title}</span>
+      <span class="product-box__label">{label}</span>
+    </span>
+  </span>
+</Tag>
+
+<style>
+  .product-box {
+    /* สีของแต่ละโทน: ปก / สันข้าง / ด้านบน / ตัวอักษร */
+    --cover: linear-gradient(160deg, #ff8a3d 0%, #ff6a1a 55%, #f25c0f 100%);
+    --side: linear-gradient(180deg, #c9470a 0%, #8f3005 100%);
+    --top: linear-gradient(90deg, #ffb27f 0%, #ff9a55 100%);
+    --ink: var(--color-bg);
+    --ink-soft: #3a1a08;
+    --line: rgb(11 11 12 / 0.14);
+    /* มุมหัน (เปลี่ยนตาม tilt) */
+    --turn: -24deg;
+    --pitch: -10deg;
+    position: relative;
+    display: block;
+    aspect-ratio: 3 / 4;
+    width: 100%;
+    color: var(--ink);
+    text-decoration: none;
+    perspective: 600px;
+  }
+
+  .product-box--turn-left {
+    --turn: 26deg;
+  }
+  .product-box--turn-right {
+    --turn: -32deg;
+  }
+
+  .product-box__body {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    transform: rotateX(var(--pitch)) rotateY(var(--turn));
+    transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .product-box__face {
+    position: absolute;
+    display: block;
+  }
+
+  /* ---------- หน้าปก ---------- */
+  .product-box__front {
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 0.35rem;
+    padding: 0.9rem 0.85rem;
+    border-radius: 0.25rem 0.6rem 0.6rem 0.25rem;
+    background: var(--cover);
+    overflow: hidden;
+    box-shadow:
+      inset 5px 0 0 rgb(0 0 0 / 0.16),
+      inset 0 1px 0 rgb(255 255 255 / 0.35),
+      0 0 44px -10px rgb(255 106 26 / 0.45);
+  }
+
+  /* แสงสะท้อนบนปกให้ดูเป็นวัสดุมันวาว */
+  .product-box__front::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      rgb(255 255 255 / 0.22) 0%,
+      rgb(255 255 255 / 0.06) 28%,
+      transparent 45%,
+      transparent 70%,
+      rgb(0 0 0 / 0.12) 100%
+    );
+    pointer-events: none;
+  }
+
+  /* ---------- สันข้าง (ความหนาของกล่อง 14% ของความกว้าง) ---------- */
+  .product-box__side {
+    top: 0;
+    width: 14%;
+    height: 100%;
+    background: var(--side);
+  }
+  /* หมุนรอบขอบปกแล้วพับไปด้านหลัง */
+  .product-box__side--right {
+    right: 0;
+    transform-origin: right center;
+    transform: rotateY(-90deg);
+    border-radius: 0 0.25rem 0.25rem 0;
+  }
+  .product-box__side--left {
+    left: 0;
+    transform-origin: left center;
+    transform: rotateY(90deg);
+  }
+  /* เส้นบนสัน ให้ดูเหมือนสันกล่องสินค้า */
+  .product-box__side::after {
+    content: '';
+    position: absolute;
+    inset: 12% 30%;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.14);
+  }
+
+  /* ---------- ด้านบน (ความหนาเท่าสันข้าง: 14% ของกว้าง = 10.5% ของสูง) ---------- */
+  .product-box__top {
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 10.5%;
+    background: var(--top);
+    transform-origin: center top;
+    transform: rotateX(90deg);
+  }
+
+  /* ---------- เงาตกบนชั้น ---------- */
+  .product-box__shadow {
+    position: absolute;
+    left: 6%;
+    right: 6%;
+    bottom: -0.55rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, rgb(0 0 0 / 0.85), transparent);
+    filter: blur(3px);
+    transition:
+      transform 0.35s ease,
+      opacity 0.35s ease;
+  }
+
+  /* ---------- ลายบนปก ---------- */
+  .product-box__tabs {
+    position: absolute;
+    top: 0.7rem;
+    left: 0.85rem;
+    display: flex;
+    gap: 0.3rem;
+  }
+  .product-box__tabs span {
+    width: 1.4rem;
+    height: 0.35rem;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.25;
+  }
+  .product-box__tabs span:first-child {
+    opacity: 0.6;
+  }
+
+  .product-box__grid {
+    position: absolute;
+    inset: 1.6rem 0.85rem 42% 0.85rem;
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-size:
+      100% 0.9rem,
+      25% 100%;
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+  }
+
+  .product-box__title {
+    position: relative;
+    font-weight: 700;
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  /* สีทึบ (ไม่ใช้ความโปร่งใส) ให้ตัวอักษรเล็กยังอ่านชัดบนทุกสีปก */
+  .product-box__label {
+    position: relative;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--ink-soft);
+  }
+
+  /* ---------- โทนสี ---------- */
+  .product-box--ember {
+    --cover: linear-gradient(160deg, #6b2a0c 0%, #3d1a0a 100%);
+    --side: linear-gradient(180deg, #3a1707 0%, #200c04 100%);
+    --top: linear-gradient(90deg, #8a3a14 0%, #6b2a0c 100%);
+    --ink: #ffd9c2;
+    --ink-soft: #f0b896;
+    --line: rgb(255 138 61 / 0.18);
+  }
+  .product-box--sand {
+    --cover: linear-gradient(160deg, #f6eadf 0%, #e9d6c4 100%);
+    --side: linear-gradient(180deg, #c9b29c 0%, #a58d77 100%);
+    --top: linear-gradient(90deg, #fffaf4 0%, #f3e6d9 100%);
+    --ink-soft: #5a4636;
+    --line: rgb(11 11 12 / 0.1);
+  }
+  .product-box--graphite {
+    --cover: linear-gradient(160deg, #2c2c31 0%, #1a1a1d 100%);
+    --side: linear-gradient(180deg, #3b3b42 0%, #232327 100%);
+    --top: linear-gradient(90deg, #55555d 0%, #3f3f46 100%);
+    --ink: var(--color-text);
+    --ink-soft: var(--color-accent);
+    --line: rgb(245 245 244 / 0.08);
+  }
+
+  /* ---------- ชี้เมาส์ (เมื่อเป็นลิงก์): ยกขึ้นและหันเข้าหาคนดู ---------- */
+  a.product-box:hover .product-box__body,
+  a.product-box:focus-visible .product-box__body {
+    transform: translateY(-8px) rotateX(-3deg) rotateY(calc(var(--turn) * 0.4));
+  }
+  a.product-box:hover .product-box__shadow,
+  a.product-box:focus-visible .product-box__shadow {
+    transform: scale(0.85);
+    opacity: 0.6;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .product-box__body,
+    .product-box__shadow {
+      transition: none;
+    }
+  }
+</style>

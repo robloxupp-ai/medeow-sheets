@@ -1,0 +1,23 @@
+---
+/** กล่องพื้นผิวมุมโค้ง 16px ใส่ glow = เรืองแสงส้มจางๆ, interactive = ยกขึ้นตอนชี้เมาส์ */
+interface Props {
+  as?: 'div' | 'article' | 'section' | 'li';
+  glow?: boolean;
+  interactive?: boolean;
+  class?: string;
+}
+
+const { as: Tag = 'div', glow = false, interactive = false, class: className } = Astro.props;
+---
+
+<Tag
+  class:list={[
+    'rounded-card border border-border bg-surface p-5 sm:p-6',
+    glow && 'shadow-glow',
+    interactive &&
+      'transition duration-200 ease-out hover:-translate-y-0.5 hover:border-accent/50 hover:bg-surface-2 hover:shadow-glow',
+    className,
+  ]}
+>
+  <slot />
+</Tag>

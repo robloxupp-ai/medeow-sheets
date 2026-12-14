@@ -1,12 +1,22 @@
 ---
+// ฟอนต์อยู่ในเว็บเราเอง (ไม่โหลดจากเว็บอื่น) โหลดเฉพาะชุดอักษรไทยและอังกฤษ
+// น้ำหนัก 400 = เนื้อหา, 600 = เมนู/ป้ายชื่อช่องกรอก, 700 = หัวข้อ/ปุ่ม
+import '@fontsource/ibm-plex-sans-thai/thai-400.css';
+import '@fontsource/ibm-plex-sans-thai/latin-400.css';
+import '@fontsource/ibm-plex-sans-thai/thai-600.css';
+import '@fontsource/ibm-plex-sans-thai/latin-600.css';
+import '@fontsource/ibm-plex-sans-thai/thai-700.css';
+import '@fontsource/ibm-plex-sans-thai/latin-700.css';
 import '../styles/global.css';
 
 interface Props {
   title: string;
   description: string;
+  /** true = ไม่ให้ Google เก็บหน้านี้ (เช่น หน้า styleguide) */
+  noindex?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, noindex = false } = Astro.props;
 ---
 
 <!doctype html>
@@ -14,13 +24,15 @@ const { title, description } = Astro.props;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0b0c" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex, nofollow" />}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" href="/favicon.ico" />
     <meta name="generator" content={Astro.generator} />
   </head>
-  <body class="min-h-dvh bg-neutral-950 text-neutral-100 antialiased">
+  <body class="min-h-dvh bg-bg text-text antialiased">
     <slot />
   </body>
 </html>

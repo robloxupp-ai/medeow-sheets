@@ -1,0 +1,62 @@
+---
+/**
+ * กล่องข้อความแจ้งเตือน
+ * info = ข้อมูลทั่วไป, warning = ควรระวัง (สีส้ม), danger = ผิดพลาด, success = สำเร็จ
+ * danger ใช้ role="alert" (โปรแกรมอ่านหน้าจออ่านทันที) ที่เหลือใช้ role="status"
+ * ข้อความที่ลูกค้าเห็นห้ามบอกรายละเอียดภายในระบบ (กติกาข้อ 10)
+ */
+type Variant = 'info' | 'warning' | 'danger' | 'success';
+
+interface Props {
+  variant?: Variant;
+  title?: string;
+  class?: string;
+}
+
+const { variant = 'info', title, class: className } = Astro.props;
+
+const variants: Record<Variant, { box: string; icon: string; symbol: string; label: string }> = {
+  info: {
+    box: 'border-border bg-surface-2',
+    icon: 'bg-text text-bg',
+    symbol: 'i',
+    label: 'ข้อมูล',
+  },
+  warning: {
+    box: 'border-accent/50 bg-accent/10',
+    icon: 'bg-accent text-on-accent',
+    symbol: '!',
+    label: 'คำเตือน',
+  },
+  danger: {
+    box: 'border-danger/60 bg-danger/10',
+    icon: 'bg-danger text-bg',
+    symbol: '×',
+    label: 'ผิดพลาด',
+  },
+  success: {
+    box: 'border-success/50 bg-success/10',
+    icon: 'bg-success text-bg',
+    symbol: '✓',
+    label: 'สำเร็จ',
+  },
+};
+const style = variants[variant];
+---
+
+<div
+  role={variant === 'danger' ? 'alert' : 'status'}
+  class:list={['flex gap-3 rounded-card border p-4 sm:p-5', style.box, className]}
+>
+  <span
+    class:list={[
+      'mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-base leading-none font-bold',
+      style.icon,
+    ]}
+    aria-hidden="true">{style.symbol}</span
+  >
+  <div class="min-w-0 text-text">
+    {title ? <p class="font-bold">{title}</p> : <span class="sr-only">{style.label}: </span>}
+    <div><slot /></div>
+  </div>
+</div>

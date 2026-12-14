@@ -1,0 +1,80 @@
+---
+/**
+ * โครงชั้นวาง: แสงส้มไล่สีจางๆ ด้านหลัง + ตารางช่องวาง (มือถือ 2 ช่อง, แท็บเล็ต 3, columns=4 ได้ 4 บนจอใหญ่)
+ * ใส่ <li> ใน slot ส่วนแผ่นชั้นวางของแต่ละแถว ให้ลูกใช้ class "shelf-plank" (ดู ProductShelf)
+ * แผ่นชั้นยื่นออกไปครึ่งช่องว่างทั้งสองข้าง ช่องที่อยู่แถวเดียวกันจึงต่อกันเป็นชั้นเดียว
+ */
+interface Props {
+  columns?: 3 | 4;
+  /** ชื่อชั้นสำหรับโปรแกรมอ่านหน้าจอ */
+  label?: string;
+  class?: string;
+}
+
+const { columns = 3, label, class: className } = Astro.props;
+---
+
+<div class:list={['shelf', className]}>
+  <ul class:list={['shelf__grid', columns === 4 && 'shelf__grid--4']} aria-label={label}>
+    <slot />
+  </ul>
+</div>
+
+<style>
+  .shelf {
+    --shelf-gap: 1.25rem;
+    position: relative;
+    isolation: isolate;
+    padding: 1.5rem 0.75rem 0;
+  }
+
+  /* แสงส้มไล่สีจางๆ ด้านหลังชั้น */
+  .shelf::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 10%;
+    z-index: -1;
+    background: radial-gradient(55% 50% at 50% 45%, rgb(255 106 26 / 0.2), transparent 75%);
+    filter: blur(10px);
+    pointer-events: none;
+  }
+
+  .shelf__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--shelf-gap);
+    row-gap: 2.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 640px) {
+    .shelf {
+      --shelf-gap: 2rem;
+      padding-inline: 1.5rem;
+    }
+    .shelf__grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      row-gap: 3rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .shelf__grid--4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  /* แผ่นชั้นวาง: ผิวบนมีแสงส้มสะท้อน + ขอบหน้า + เงาตกใต้ชั้น */
+  .shelf :global(.shelf-plank) {
+    position: relative;
+    height: 0.85rem;
+    margin-inline: calc(var(--shelf-gap) / -2);
+    background: linear-gradient(180deg, #3a2a20 0%, #2a1e17 40%, #17110d 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 138 61 / 0.35),
+      0 16px 22px -8px rgb(0 0 0 / 0.9),
+      0 4px 30px -6px rgb(255 106 26 / 0.22);
+  }
+</style>

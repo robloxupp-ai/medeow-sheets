@@ -1,0 +1,66 @@
+---
+import type { HTMLAttributes } from 'astro/types';
+
+/**
+ * ปุ่มของทั้งเว็บ ใส่ href = เป็นลิงก์ (<a>) ไม่ใส่ = เป็นปุ่ม (<button>)
+ * primary = ปุ่มหลักสีส้ม (ใช้ 1 ปุ่มต่อส่วน), secondary = ปุ่มรองมีกรอบ, ghost = ปุ่มโปร่ง
+ * ปุ่มสูงอย่างน้อย 48px ให้กดบนมือถือง่าย ตัวอักษรบนส้มใช้สีเข้ม (ตัวขาวบนส้มไม่ผ่าน AA)
+ */
+type Variant = 'primary' | 'secondary' | 'ghost';
+type Size = 'md' | 'lg';
+
+type Props = {
+  variant?: Variant;
+  size?: Size;
+  href?: string;
+  type?: 'button' | 'submit' | 'reset';
+  disabled?: boolean;
+  fullWidth?: boolean;
+  class?: string;
+} & Omit<HTMLAttributes<'a'> & HTMLAttributes<'button'>, 'class' | 'type'>;
+
+const {
+  variant = 'primary',
+  size = 'md',
+  href,
+  type = 'button',
+  disabled = false,
+  fullWidth = false,
+  class: className,
+  ...rest
+} = Astro.props;
+
+const variants: Record<Variant, string> = {
+  primary:
+    'bg-accent text-on-accent shadow-glow hover:bg-accent-hover hover:shadow-glow-strong',
+  secondary: 'border border-border bg-surface text-text hover:border-accent/60 hover:bg-surface-2',
+  ghost: 'text-muted hover:bg-surface hover:text-text',
+};
+
+const sizes: Record<Size, string> = {
+  md: 'min-h-12 px-5 text-base',
+  lg: 'min-h-14 px-7 text-lg',
+};
+
+const classes = [
+  'inline-flex items-center justify-center gap-2 rounded-full font-bold leading-none',
+  'transition duration-200 ease-out active:scale-[0.98]',
+  'disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50',
+  variants[variant],
+  sizes[size],
+  fullWidth && 'w-full',
+  className,
+];
+---
+
+{
+  href ? (
+    <a href={disabled ? undefined : href} aria-disabled={disabled ? 'true' : undefined} class:list={classes} {...rest}>
+      <slot />
+    </a>
+  ) : (
+    <button type={type} disabled={disabled} class:list={classes} {...rest}>
+      <slot />
+    </button>
+  )
+}
