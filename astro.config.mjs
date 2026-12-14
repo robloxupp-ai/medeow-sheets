@@ -6,9 +6,14 @@ import tailwindcss from '@tailwindcss/vite';
 import cloudflare from '@astrojs/cloudflare';
 
 import securityHeaders from './integrations/security-headers.ts';
+import serverOnlyGuard from './integrations/server-only-guard.ts';
 
 // อ่านเฉพาะค่าสาธารณะ (PUBLIC_*) จาก .env หรือตัวแปรตอน build เพื่อใส่โดเมน Supabase ใน CSP
-const { PUBLIC_SUPABASE_URL } = loadEnv(process.env.NODE_ENV ?? 'production', process.cwd(), 'PUBLIC_');
+const mode = process.env.NODE_ENV ?? 'production';
+const { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } = loadEnv(mode, process.cwd(), 'PUBLIC_');
+// ค่าลับตัวนี้อ่านมา "เพื่อค้นหาว่าไม่หลุดไปในไฟล์ฝั่งเบราว์เซอร์" เท่านั้น ไม่ถูกส่งต่อไปที่ไหน
+// (บน Cloudflare ไม่มีค่านี้ตอน build ก็ไม่เป็นไร ตัวตรวจจะค้นแค่คำว่า service_role)
+const { SUPABASE_SERVICE_ROLE_KEY } = loadEnv(mode, process.cwd(), 'SUPABASE_SERVICE_ROLE_KEY');
 
 // https://astro.build/config
 export default defineConfig({
@@ -29,7 +34,10 @@ export default defineConfig({
     inlineStylesheets: 'never',
   },
 
-  integrations: [securityHeaders({ supabaseUrl: PUBLIC_SUPABASE_URL })],
+  integrations: [
+    securityHeaders({ supabaseUrl: PUBLIC_SUPABASE_URL }),
+    serverOnlyGuard({ anonKey: PUBLIC_SUPABASE_ANON_KEY, serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY }),
+  ],
 
   vite: {
     plugins: [tailwindcss()],

@@ -1,0 +1,49 @@
+---
+/**
+ * หน้า "ร้านปิดปรับปรุงชั่วคราว" แสดงเมื่อเรียก Supabase ไม่สำเร็จ
+ * หน้าอื่นส่งมาที่นี่ด้วย Astro.rewrite('/maintenance') (URL ในแถบที่อยู่ไม่เปลี่ยน)
+ *
+ * ห้ามแสดงรายละเอียด error ในหน้านี้ (กติกาข้อ 10) รายละเอียดอยู่ใน log ฝั่งเซิร์ฟเวอร์เท่านั้น
+ * ตอบ 503 + Retry-After ให้ Google รู้ว่าเป็นปัญหาชั่วคราว และห้ามแคช
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Button from '../components/ui/Button.astro';
+import Logo from '../components/ui/Logo.astro';
+import { youtube } from '../config/site';
+import { NO_STORE_CACHE_CONTROL } from '../lib/cache';
+
+export const prerender = false;
+
+Astro.response.status = 503;
+Astro.response.statusText = 'Service Unavailable';
+Astro.response.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL);
+Astro.response.headers.set('Retry-After', '300');
+---
+
+<BaseLayout
+  title="ร้านปิดปรับปรุงชั่วคราว | Medeow Sheets"
+  description="ร้านปิดปรับปรุงชั่วคราว กลับมาใหม่ภายหลัง"
+  noindex
+>
+  <main class="flex min-h-dvh items-center justify-center px-5 py-16">
+    <div class="w-full max-w-md text-center">
+      <div class="flex justify-center">
+        <Logo />
+      </div>
+      <div
+        class="mx-auto mt-10 flex size-16 items-center justify-center rounded-2xl border border-border bg-surface text-accent"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 24 24" class="size-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" />
+        </svg>
+      </div>
+      <h1 class="mt-6 text-3xl font-bold sm:text-4xl">ร้านปิดปรับปรุงชั่วคราว</h1>
+      <p class="mt-4 text-lg text-muted">กลับมาใหม่ภายหลัง ขออภัยในความไม่สะดวก</p>
+      <div class="mt-8 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+        <Button href={Astro.url.pathname}>ลองใหม่อีกครั้ง</Button>
+        <Button href={youtube.href} variant="secondary">ดูช่อง YouTube {youtube.handle}</Button>
+      </div>
+    </div>
+  </main>
+</BaseLayout>

@@ -14,7 +14,7 @@
    ```
    npm install
    ```
-3. คัดลอก `.env.example` เป็น `.env` แล้วใส่ค่าจริง (ดูหัวข้อ "ค่าลับและการตั้งค่า" ด้านล่าง ตอนนี้ยังไม่จำเป็น)
+3. คัดลอก `.env.example` เป็น `.env` แล้วใส่ค่าจริง อย่างน้อย 3 ค่าของ Supabase (ดูหัวข้อ "ค่าลับและการตั้งค่า" ด้านล่าง)
 4. เปิดเว็บแบบทดสอบ
    ```
    npm run dev
@@ -37,14 +37,14 @@
 src/pages/       หน้าเว็บ (ไฟล์ 1 ไฟล์ = 1 หน้า)
 src/components/  ชิ้นส่วนที่ใช้ซ้ำ เช่น ปุ่ม การ์ดสินค้า
 src/layouts/     โครงหน้าเว็บหลัก (BaseLayout.astro)
-src/lib/         โค้ดช่วยเหลือ เช่น เชื่อมฐานข้อมูล
+src/lib/         โค้ดช่วยเหลือ เช่น เชื่อมฐานข้อมูล (src/lib/supabase/, src/lib/products.ts)
 src/config/      ค่าตั้งค่าของร้าน
 src/styles/      ไฟล์ CSS (Tailwind)
 public/images/   รูปภาพ
 docs/            เอกสารประกอบ
 src/middleware.ts            ใส่ security headers ให้หน้าที่ทำงานฝั่งเซิร์ฟเวอร์
 src/lib/security-headers.ts  กฎ security headers ทั้งหมด (แก้ที่นี่ที่เดียว)
-integrations/                โค้ดเสริมตอน build (เขียนไฟล์ _headers ให้หน้าไฟล์นิ่ง)
+integrations/                โค้ดเสริมตอน build (เขียนไฟล์ _headers, ตรวจคีย์ลับไม่หลุดไปฝั่งเบราว์เซอร์)
 cloudflare.config.ts         ตั้งค่า Worker บน Cloudflare (ชื่อ, compatibility date, binding)
 supabase/migrations/         โครงสร้างฐานข้อมูล (ตาราง, RLS, Storage) แก้ฐานข้อมูลผ่านไฟล์ที่นี่เท่านั้น
 supabase/seed.sql            สินค้าเริ่มต้น
@@ -74,10 +74,20 @@ scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ
 
 ค่าทั้งหมดมีชื่ออยู่ใน `.env.example` แบ่งเป็น 2 แบบ:
 
-| แบบ | ตัวอย่าง | ใส่ในเครื่อง | ใส่บน Cloudflare |
-| --- | --- | --- | --- |
-| สาธารณะ (ขึ้นต้น `PUBLIC_`) | `PUBLIC_SUPABASE_URL` | ไฟล์ `.env` | **Build variables** (ถูกฝังในเว็บตอน build) |
-| ลับ | `SUPABASE_SERVICE_ROLE_KEY` | ไฟล์ `.env` | **Secret** ของ Worker (อ่านตอนทำงาน) |
+- **สาธารณะ** (ขึ้นต้น `PUBLIC_`): ถูกฝังลงในเว็บตอน build ใครเปิดเว็บก็เห็นได้ ไม่เป็นไร
+- **ลับ** (ไม่มี `PUBLIC_`): อ่านตอน Worker ทำงาน ใช้เฉพาะโค้ดฝั่งเซิร์ฟเวอร์ ห้ามหลุดถึงเบราว์เซอร์เด็ดขาด
+
+| ชื่อ | แบบ | ใช้ทำอะไร | หาค่าได้ที่ | ใส่บน Cloudflare ที่ |
+| --- | --- | --- | --- | --- |
+| `PUBLIC_SUPABASE_URL` | สาธารณะ | ที่อยู่ Supabase | Supabase → Project Settings → API | Build variables |
+| `PUBLIC_SUPABASE_ANON_KEY` | สาธารณะ | อ่านสินค้า/ค่าตั้งค่าสาธารณะ (RLS คุมสิทธิ์) | Supabase → Project Settings → API Keys → **anon / publishable** | Build variables |
+| `SUPABASE_SERVICE_ROLE_KEY` | **ลับ** | ข้าม RLS ได้ทั้งหมด ใช้สร้างออร์เดอร์ ฯลฯ | Supabase → Project Settings → API Keys → **service_role / secret** | **Secret** ของ Worker |
+| `PUBLIC_CONTACT_EMAIL` | สาธารณะ | อีเมลร้านท้ายเว็บ | อีเมลของร้าน | Build variables |
+| `PUBLIC_TURNSTILE_SITE_KEY` | สาธารณะ | กันบอทในฟอร์ม (งานถัดไป) | Cloudflare → Turnstile | Build variables |
+| `TURNSTILE_SECRET_KEY`, `PROMPTPAY_ID`, `IP_HASH_SALT`, `UNSUBSCRIBE_SECRET`, `ALERT_WEBHOOK_URL` | **ลับ** | ใช้ในงานถัดไป | ดูคำอธิบายใน `.env.example` | **Secret** ของ Worker |
+
+> **ระวัง:** ห้ามวาง service_role key ลงในช่อง `PUBLIC_SUPABASE_ANON_KEY` เด็ดขาด
+> (ถ้าวางผิด `npm run build` จะหยุดและเตือน ให้เข้า Supabase เปลี่ยนคีย์ใหม่ทันที)
 
 **ในเครื่อง:** คัดลอก `.env.example` เป็น `.env` แล้วใส่ค่า ใช้ไฟล์ `.env` ไฟล์เดียว (ไม่ต้องสร้าง `.dev.vars`)
 ไฟล์ `.env` อยู่ใน `.gitignore` แล้ว จะไม่ถูก commit
@@ -88,11 +98,34 @@ scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ
   → เลือก Type เป็น **Secret** → ใส่ชื่อและค่า → **Deploy**
 - ค่าสาธารณะ `PUBLIC_*`: หน้าเดียวกัน → **Settings** → **Build** → **Variables and secrets** → **Add**
   แล้วสั่ง build ใหม่ (push โค้ดหรือกด Retry build) เพราะค่าพวกนี้ถูกฝังตอน build
+- **ห้าม** ใส่ `SUPABASE_SERVICE_ROLE_KEY` ใน Build variables (ใส่เป็น Secret ของ Worker เท่านั้น)
 - โค้ดฝั่งเซิร์ฟเวอร์อ่านค่าลับด้วย `import { env } from 'cloudflare:workers'` แล้วใช้ `env.ชื่อตัวแปร`
-  (ใช้ในไฟล์ฝั่งเซิร์ฟเวอร์เท่านั้น) เมื่อเริ่มใช้ค่าลับตัวไหน ให้ประกาศชื่อใน `cloudflare.config.ts`
-  ด้วย `bindings.secret()` ด้วย
+  (ใช้ในไฟล์ `*.server.ts` เท่านั้น) เมื่อเริ่มใช้ค่าลับตัวไหน ให้ประกาศชื่อใน `cloudflare.config.ts`
+  ด้วย `bindings.secret()` แล้วรัน `npm run generate-types`
 
 ห้ามวางค่าลับในแชต ใน issue หรือในโค้ดเด็ดขาด
+
+### การเชื่อม Supabase ในโค้ด
+
+| ไฟล์ | ใช้คีย์ | ใช้ทำอะไร |
+| --- | --- | --- |
+| `src/lib/supabase/public.ts` | anon | อ่านสินค้าและค่าตั้งค่าสาธารณะ |
+| `src/lib/supabase/admin-session.ts` | anon + cookie ของแอดมิน | หลังบ้าน (งานที่ 12) สิทธิ์ตาม RLS |
+| `src/lib/supabase/service.server.ts` | **service_role** | งานฝั่งเซิร์ฟเวอร์ที่ต้องข้าม RLS **ห้าม import ในโค้ดฝั่งเบราว์เซอร์** |
+| `src/lib/products.ts` | (ผ่าน public.ts) | `getProducts()`, `getProductBySlug()`, `getBundleSummary()`, `getPublicSettings()` |
+
+ตัวกันคีย์หลุด (`integrations/server-only-guard.ts`) ทำงานทุกครั้งที่ `npm run build`:
+
+1. ถ้า `PUBLIC_SUPABASE_ANON_KEY` เป็นคีย์ลับ → build หยุด
+2. ถ้าโค้ดฝั่งเบราว์เซอร์ import ไฟล์ `*.server.ts` หรือ `cloudflare:workers` → build หยุด
+3. หลัง build ค้นทุกไฟล์ที่ส่งให้เบราว์เซอร์ ถ้าเจอคำว่า `service_role` หรือค่าคีย์จริง → build หยุด
+   (ดูผลได้จากบรรทัด `[medeow:server-only-guard]` ตอน build)
+
+**แคช:** หน้าที่แสดงสินค้าส่ง `Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300`
+และเก็บผลจากฐานข้อมูลในหน่วยความจำของ Worker 60 วินาที ราคาที่แก้ในหลังบ้านจึงขึ้นบนเว็บภายในประมาณ 1 นาที
+
+**ถ้าเรียก Supabase ไม่สำเร็จ:** ลูกค้าเห็นหน้า "ร้านปิดปรับปรุงชั่วคราว" (สถานะ 503) โดยไม่มีรายละเอียด error
+รายละเอียดอยู่ใน log ของ Worker: Dashboard → Workers & Pages → `medeow-sheets` → **Logs** (ค้นคำว่า `[shop-data]`)
 
 ## การขึ้นเว็บจริง (Cloudflare Workers)
 

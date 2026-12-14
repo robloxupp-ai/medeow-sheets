@@ -1,7 +1,9 @@
 ---
 /**
  * หน้ารวมระบบดีไซน์ สำหรับเจ้าของร้านและคนทำเว็บ (ไม่ให้ Google เก็บ)
- * ข้อมูลสินค้าและราคาในหน้านี้เป็นตัวอย่างเพื่อดูหน้าตาเท่านั้น ไม่ใช่ราคาจริง
+ * ข้อมูลสินค้าและราคาส่วนใหญ่ในหน้านี้เป็นตัวอย่างเพื่อดูหน้าตาเท่านั้น
+ * ยกเว้นส่วน "ข้อมูลจริงจากฐานข้อมูล" (#live-data) ที่อ่านจาก Supabase เพื่อทดสอบการเชื่อมต่อ
+ * หน้านี้จึงทำงานฝั่งเซิร์ฟเวอร์ (prerender = false) และแคชสั้นๆ เหมือนหน้าสินค้า
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import Alert from '../components/ui/Alert.astro';
@@ -16,8 +18,29 @@ import PriceTag from '../components/ui/PriceTag.astro';
 import ProductShelf from '../components/ui/ProductShelf.astro';
 import Section from '../components/ui/Section.astro';
 import StepList from '../components/ui/StepList.astro';
+import ProductCard from '../components/ProductCard.astro';
 import { colors, type ColorToken } from '../config/design-tokens';
 import { contrastRatio, mix, wcagLevel } from '../lib/contrast';
+import { setShopPageCache } from '../lib/cache';
+import {
+  formatBaht,
+  getBundleSummary,
+  getProducts,
+  getPublicSettings,
+  loadShopData,
+} from '../lib/products';
+
+export const prerender = false;
+
+/* ---------- ข้อมูลจริงจาก Supabase ---------- */
+const live = await loadShopData('styleguide', async () => {
+  const [products, settings] = await Promise.all([getProducts(), getPublicSettings()]);
+  const bundleSummary = await getBundleSummary({ products });
+  return { products, bundleSummary, settings };
+});
+// เรียกฐานข้อมูลไม่สำเร็จ → แสดงหน้าปิดปรับปรุง (รายละเอียด error อยู่ใน log ฝั่งเซิร์ฟเวอร์เท่านั้น)
+if (live === null) return Astro.rewrite('/maintenance');
+setShopPageCache(Astro.response.headers);
 
 /* ---------- สี ---------- */
 // ชื่อคลาสต้องเขียนเต็ม Tailwind ถึงจะหาเจอตอน build (ห้ามต่อสตริงชื่อคลาส)
@@ -137,6 +160,7 @@ const toc = [
   ['badges', 'ป้าย'],
   ['cards', 'การ์ด'],
   ['prices', 'ป้ายราคา'],
+  ['live-data', 'ข้อมูลจริง'],
   ['shelf', 'ชั้นวางสินค้า'],
   ['steps', 'ขั้นตอน'],
   ['faq', 'คำถามที่พบบ่อย'],
@@ -351,6 +375,88 @@ const layoutParts = [
           <PriceTag amount={499} compareAt={597} />
           <PriceTag amount={null} />
           <PriceTag amount={199} compareAt={299} size="lg" />
+        </div>
+      </Section>
+
+      <Section
+        id="live-data"
+        kicker="ProductCard + Supabase"
+        title="ข้อมูลจริงจากฐานข้อมูล"
+        description="การ์ดสินค้า ราคา และค่าตั้งค่าในส่วนนี้อ่านจาก Supabase จริง (แคช 60 วินาที) ใช้ทดสอบว่าเว็บเชื่อมฐานข้อมูลได้"
+      >
+        {
+          live.products.length === 0 ? (
+            <Alert variant="warning" title="ยังไม่มีสินค้าในฐานข้อมูล">
+              <p>ใส่สินค้าเริ่มต้นด้วยคำสั่ง npx supabase db push --remote --include-seed (ดู README)</p>
+            </Alert>
+          ) : (
+            <ul class="grid gap-5 sm:grid-cols-2 lg:grid-cols-4" aria-label="สินค้าจากฐานข้อมูล">
+              {live.products.map((product, index) => (
+                <li class="flex">
+                  <ProductCard product={product} eager={index < 2} class="w-full" />
+                </li>
+              ))}
+            </ul>
+          )
+        }
+
+        <div class="mt-10 grid gap-5 lg:grid-cols-2">
+          <Card>
+            <h3 class="text-lg font-bold">สรุปราคาชุดรวม (getBundleSummary)</h3>
+            {
+              live.bundleSummary ? (
+                <dl class="mt-4 grid gap-3">
+                  {live.bundleSummary.items.map((item) => (
+                    <div class="flex justify-between gap-4">
+                      <dt class="text-muted">{item.name}</dt>
+                      <dd>{formatBaht(item.priceBaht)}</dd>
+                    </div>
+                  ))}
+                  <div class="flex justify-between gap-4 border-t border-border pt-3">
+                    <dt class="text-muted">รวมถ้าซื้อแยก</dt>
+                    <dd class="font-semibold">{formatBaht(live.bundleSummary.separateTotalBaht)}</dd>
+                  </div>
+                  <div class="flex justify-between gap-4">
+                    <dt class="text-muted">ราคาชุด {live.bundleSummary.bundle.name}</dt>
+                    <dd class="font-semibold">{formatBaht(live.bundleSummary.bundle.priceBaht)}</dd>
+                  </div>
+                  <div class="flex justify-between gap-4">
+                    <dt class="text-muted">ประหยัด</dt>
+                    <dd class="font-bold text-accent">
+                      {live.bundleSummary.savingsSatang > 0
+                        ? `${formatBaht(live.bundleSummary.savingsBaht)} (${live.bundleSummary.savingsPercent}%)`
+                        : 'ไม่ได้ถูกกว่าซื้อแยก'}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p class="mt-3 text-muted">ไม่มีชุดรวม หรือสินค้าในชุดยังไม่ครบ จึงไม่แสดงตัวเลข</p>
+              )
+            }
+          </Card>
+          <Card>
+            <h3 class="text-lg font-bold">ค่าตั้งค่าสาธารณะ (getPublicSettings)</h3>
+            <dl class="mt-4 grid gap-3">
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted">shop_open</dt>
+                <dd>
+                  {live.settings.shopOpen ? (
+                    <Badge variant="success">เปิดรับออร์เดอร์</Badge>
+                  ) : (
+                    <Badge variant="danger">ปิดรับออร์เดอร์</Badge>
+                  )}
+                </dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted">announcement</dt>
+                <dd class="text-right">{live.settings.announcement ?? '(ว่าง ไม่แสดงประกาศ)'}</dd>
+              </div>
+              <div class="flex justify-between gap-4">
+                <dt class="text-muted">delivery_promise</dt>
+                <dd class="text-right">{live.settings.deliveryPromise ?? '(ว่าง)'}</dd>
+              </div>
+            </dl>
+          </Card>
         </div>
       </Section>
 

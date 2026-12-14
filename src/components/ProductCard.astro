@@ -1,0 +1,91 @@
+---
+/**
+ * การ์ดสินค้าจากฐานข้อมูล: รูปปก + ป้าย + ชื่อ + คำโปรย + ป้ายราคา
+ * รับ Product จาก src/lib/products.ts เท่านั้น (ราคามาจากฐานข้อมูลฝั่งเซิร์ฟเวอร์ กติกาข้อ 5)
+ * ข้อความทั้งหมดแสดงแบบ escape ปกติของ Astro (ห้ามใช้ set:html กติกาข้อ 7)
+ */
+import Badge from './ui/Badge.astro';
+import PriceTag from './ui/PriceTag.astro';
+import type { Product } from '../lib/products';
+
+interface Props {
+  product: Product;
+  /** ลิงก์ไปหน้าสินค้า ไม่ใส่ = การ์ดกดไม่ได้ */
+  href?: string;
+  /** ระดับหัวข้อของชื่อสินค้า */
+  headingLevel?: 2 | 3 | 4;
+  /** true = โหลดรูปทันที (ใช้กับการ์ดแรกๆ ที่เห็นตอนเปิดหน้า) */
+  eager?: boolean;
+  class?: string;
+}
+
+const { product, href, headingLevel = 3, eager = false, class: className } = Astro.props;
+const Heading = `h${headingLevel}` as 'h2' | 'h3' | 'h4';
+---
+
+<article
+  class:list={[
+    'product-card group relative flex flex-col overflow-hidden rounded-card border border-border bg-surface transition duration-200 ease-out',
+    href && 'hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-glow',
+    className,
+  ]}
+>
+  <div class="relative aspect-[4/3] overflow-hidden bg-bg">
+    <img
+      src={product.coverUrl}
+      alt={product.coverIsPlaceholder ? '' : `ภาพปก ${product.name}`}
+      width="1200"
+      height="900"
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      class="size-full object-cover transition duration-300 ease-out group-hover:scale-[1.02]"
+    />
+    <div class="absolute left-3 top-3 flex flex-wrap gap-2">
+      {product.type === 'bundle' && <Badge variant="accent">ชุดรวม {product.bundleItems.length} ชิ้น</Badge>}
+      {product.badge && <Badge variant="accent">{product.badge}</Badge>}
+      {!product.purchasable && <Badge>เร็วๆ นี้</Badge>}
+    </div>
+  </div>
+
+  <div class="flex flex-1 flex-col p-5 sm:p-6">
+    <Heading class="text-lg font-bold sm:text-xl">
+      {
+        href ? (
+          <a href={href} class="product-card__link text-text no-underline group-hover:text-accent">
+            {product.name}
+          </a>
+        ) : (
+          product.name
+        )
+      }
+    </Heading>
+    {product.tagline && <p class="mt-2 text-muted">{product.tagline}</p>}
+    <div class="mt-auto pt-5">
+      <PriceTag amount={product.priceBaht} compareAt={product.compareAtBaht} />
+    </div>
+  </div>
+</article>
+
+<style>
+  /* ขยายพื้นที่กดของลิงก์ให้คลุมทั้งการ์ด */
+  .product-card__link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-card);
+  }
+  .product-card__link:focus-visible {
+    outline: none;
+  }
+  .product-card__link:focus-visible::after {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .product-card,
+    .product-card img {
+      transition: none;
+    }
+  }
+</style>
