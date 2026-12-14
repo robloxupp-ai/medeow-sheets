@@ -41,5 +41,10 @@ export default defineConfig({
 
   vite: {
     plugins: [tailwindcss()],
+    build: {
+      // ห้ามฝังไฟล์เล็กแบบ inline: Astro ฝังสคริปต์ <script> ที่เล็กกว่าค่านี้ลงใน HTML ตรงๆ
+      // ซึ่ง CSP (script-src 'self') จะบล็อก ตั้ง 0 = สคริปต์/ฟอนต์/รูปแยกเป็นไฟล์เสมอ
+      assetsInlineLimit: 0,
+    },
   },
 });

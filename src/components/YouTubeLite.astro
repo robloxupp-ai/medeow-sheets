@@ -1,0 +1,163 @@
+---
+/**
+ * คลิป YouTube แบบโหลดเมื่อกด: ตอนแรกแสดงแค่รูปปก (จาก i.ytimg.com) + ปุ่มเล่น
+ * กดแล้วจึงสร้าง iframe ของ youtube-nocookie.com (ไม่โหลดสคริปต์ของ YouTube จนกว่าลูกค้าจะกดเล่น)
+ *
+ * - ถ้า JavaScript ไม่ทำงาน ปุ่มเป็นลิงก์ธรรมดาที่เปิดคลิปบน YouTube แทน
+ * - youtubeId ต้องเป็นรหัส 11 ตัว (A-Z a-z 0-9 _ -) ตรวจทั้งตอน render และในสคริปต์
+ * - โดเมนทั้งสองอนุญาตไว้แล้วใน CSP (img-src / frame-src ใน src/lib/security-headers.ts)
+ * - สคริปต์อยู่ในไฟล์แยก (Astro bundle ให้) เพราะ CSP ไม่อนุญาตสคริปต์ inline
+ */
+interface Props {
+  youtubeId: string;
+  title: string;
+  class?: string;
+}
+
+const { youtubeId, title, class: className } = Astro.props;
+
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const validId = YOUTUBE_ID.test(youtubeId) ? youtubeId : null;
+---
+
+{
+  validId ? (
+    <div class:list={['yt-lite', className]} data-yt-lite>
+      <a
+        href={`https://www.youtube.com/watch?v=${validId}`}
+        class="yt-lite__poster"
+        data-youtube-id={validId}
+        data-title={title}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <img
+          src={`https://i.ytimg.com/vi/${validId}/hqdefault.jpg`}
+          alt=""
+          width="480"
+          height="360"
+          loading="lazy"
+          decoding="async"
+          class="yt-lite__img"
+        />
+        <span class="yt-lite__play" aria-hidden="true" />
+        <span class="sr-only">เล่นคลิป: {title}</span>
+      </a>
+    </div>
+  ) : (
+    <p class="rounded-card border border-dashed border-accent/60 p-6 font-semibold text-accent">
+      TODO: รหัสคลิป YouTube ไม่ถูกต้อง (ต้องเป็นรหัส 11 ตัวท้ายลิงก์)
+    </p>
+  )
+}
+
+<script>
+  const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+
+  function play(link: HTMLAnchorElement) {
+    const id = link.dataset.youtubeId ?? '';
+    if (!YOUTUBE_ID.test(id)) return false;
+
+    const iframe = document.createElement('iframe');
+    iframe.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+    iframe.title = link.dataset.title || 'คลิป YouTube';
+    iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+    iframe.allowFullscreen = true;
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    iframe.className = 'yt-lite__frame';
+    link.replaceWith(iframe);
+    iframe.focus();
+    return true;
+  }
+
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>('[data-yt-lite] a[data-youtube-id]');
+    if (!link) return;
+    // เปิดแท็บใหม่ด้วย Ctrl/Cmd/กลางเมาส์ ให้ทำงานแบบลิงก์ปกติ
+    if (event instanceof MouseEvent && (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0)) return;
+    if (play(link)) event.preventDefault();
+  });
+</script>
+
+<style>
+  .yt-lite {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-lift);
+  }
+
+  .yt-lite__poster {
+    position: absolute;
+    inset: 0;
+    display: block;
+    cursor: pointer;
+    border-radius: inherit;
+  }
+
+  .yt-lite__img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.3s ease, opacity 0.3s ease;
+    opacity: 0.85;
+  }
+
+  /* ปุ่มเล่นวงกลมสีส้ม สามเหลี่ยมสีเข้ม */
+  .yt-lite__play {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 4.5rem;
+    height: 4.5rem;
+    margin: -2.25rem 0 0 -2.25rem;
+    border-radius: 999px;
+    background: var(--color-accent);
+    box-shadow: var(--shadow-glow-strong);
+    transition: transform 0.2s ease;
+  }
+  .yt-lite__play::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    margin: -0.7rem 0 0 -0.45rem;
+    border-style: solid;
+    border-width: 0.7rem 0 0.7rem 1.15rem;
+    border-color: transparent transparent transparent var(--color-on-accent);
+  }
+
+  .yt-lite__poster:hover .yt-lite__img,
+  .yt-lite__poster:focus-visible .yt-lite__img {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  .yt-lite__poster:hover .yt-lite__play,
+  .yt-lite__poster:focus-visible .yt-lite__play {
+    transform: scale(1.08);
+  }
+  .yt-lite__poster:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -4px;
+  }
+
+  /* iframe ถูกสร้างด้วยสคริปต์ จึงต้องใช้ :global */
+  .yt-lite :global(.yt-lite__frame) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .yt-lite__img,
+    .yt-lite__play {
+      transition: none;
+    }
+  }
+</style>

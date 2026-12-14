@@ -1,12 +1,395 @@
 ---
+/**
+ * หน้าแรก
+ * ทำงานฝั่งเซิร์ฟเวอร์ (prerender = false) เพราะสินค้า ราคา ชุดรวม และประกาศมาจาก Supabase
+ * แคชสั้นๆ ตามงานที่ 5: ข้อมูลจำในหน่วยความจำ 60 วินาที (src/lib/products.ts) + Cache-Control ของหน้า
+ *
+ * - ราคาและส่วนที่ประหยัดคิดจากฐานข้อมูลฝั่งเซิร์ฟเวอร์เท่านั้น (กติกาข้อ 5)
+ * - ห้ามใส่รีวิว ยอดขาย หรือตัวเลขที่แต่งขึ้น (กติกาข้อ 13)
+ * - ข้อความจากฐานข้อมูลแสดงแบบ escape ปกติ ไม่ใช้ set:html (กติกาข้อ 7)
+ */
 import BaseLayout from '../layouts/BaseLayout.astro';
+import Badge from '../components/ui/Badge.astro';
+import Button from '../components/ui/Button.astro';
+import Card from '../components/ui/Card.astro';
+import FAQ, { type FaqItem } from '../components/ui/FAQ.astro';
+import Footer from '../components/ui/Footer.astro';
+import Navbar from '../components/ui/Navbar.astro';
+import PriceTag from '../components/ui/PriceTag.astro';
+import ProductShelf, { type ShelfProduct } from '../components/ui/ProductShelf.astro';
+import Section from '../components/ui/Section.astro';
+import StepList, { type Step } from '../components/ui/StepList.astro';
+import ProductCard from '../components/ProductCard.astro';
+import YouTubeLite from '../components/YouTubeLite.astro';
+import { setShopPageCache } from '../lib/cache';
+import {
+  formatBaht,
+  getBundleSummary,
+  getProducts,
+  getPublicSettings,
+  loadShopData,
+} from '../lib/products';
+import { homeVideo, productHref, youtube } from '../config/site';
+
+export const prerender = false;
+
+const data = await loadShopData('home', async () => {
+  const [products, settings] = await Promise.all([getProducts(), getPublicSettings()]);
+  const bundleSummary = await getBundleSummary({ products });
+  return { products, settings, bundleSummary };
+});
+// เรียกฐานข้อมูลไม่สำเร็จ → หน้าปิดปรับปรุง (รายละเอียด error อยู่ใน log ฝั่งเซิร์ฟเวอร์เท่านั้น)
+if (data === null) return Astro.rewrite('/maintenance');
+setShopPageCache(Astro.response.headers);
+
+const { products, settings, bundleSummary } = data;
+
+/* ---------- 1) Hero: ชั้นวางสินค้า (สูงสุด 4 ชิ้น ให้ได้ชั้นละ 2 กล่อง) ---------- */
+const tones = ['orange', 'graphite', 'sand', 'ember'] as const;
+const shelfProducts: ShelfProduct[] = products.slice(0, 4).map((product, index) => ({
+  title: product.name.replace(/^เทมเพลต/, ''),
+  href: productHref(product),
+  label: product.type === 'bundle' ? `ชุดรวม ${product.bundleItems.length} ชิ้น` : 'Google Sheets',
+  price: product.priceBaht,
+  compareAt: product.compareAtBaht,
+  badge: product.purchasable ? (product.badge ?? undefined) : 'เร็วๆ นี้',
+  tone: product.type === 'bundle' ? 'ember' : tones[index % tones.length],
+}));
+
+/* ---------- 2) ปัญหาที่แก้ (ลิงก์ไปสินค้าที่เกี่ยวข้อง ถ้ามีสินค้านั้นบนหน้าร้าน) ---------- */
+const problems = [
+  {
+    title: 'ทำรายงานซ้ำทุกสัปดาห์',
+    pain: 'ถึงวันศุกร์ต้องไล่ย้อนแชตและอีเมลว่าทำอะไรไปบ้าง แล้วพิมพ์รายงานหน้าตาเดิมใหม่ทุกครั้ง',
+    fix: 'จดงานรายวันในตารางเดียว แล้วให้ชีตรวมเป็นรายงานประจำสัปดาห์ให้',
+    slug: 'weekly-report',
+  },
+  {
+    title: 'ตามงานทีมไม่ทัน',
+    pain: 'งานกระจายอยู่หลายแชต ไม่รู้ว่าใครถืองานอะไร และงานไหนใกล้เลยกำหนด',
+    fix: 'ตารางกลางของทีมที่ไฮไลต์งานใกล้ถึงกำหนดและเลยกำหนดให้เอง',
+    slug: 'team-task-tracker',
+  },
+  {
+    title: 'สรุปวันลาและ OT ด้วยมือ',
+    pain: 'นั่งนับวันลาและชั่วโมง OT ของแต่ละคนทีละเดือน เสียเวลาและเสี่ยงนับผิด',
+    fix: 'กรอกครั้งเดียว ได้ยอดรายเดือนรายคนและวันลาคงเหลือ',
+    slug: 'leave-ot-summary',
+  },
+].map((problem) => {
+  const product = products.find((item) => item.slug === problem.slug);
+  return { ...problem, href: product ? productHref(product) : null, productName: product?.name };
+});
+
+/* ---------- 5) วิธีซื้อ ---------- */
+const buySteps: Step[] = [
+  {
+    title: 'สแกน QR จ่ายเงิน',
+    description: 'เลือกเทมเพลต แล้วสแกน QR พร้อมเพย์ที่มียอดเงินอยู่ในตัว ไม่ต้องพิมพ์ยอดเอง',
+  },
+  {
+    title: 'แนบสลิปในเว็บ',
+    description: 'อัปโหลดรูปสลิปในหน้าสั่งซื้อ ไม่ต้องสมัครสมาชิก',
+  },
+  {
+    title: 'รับลิงก์ทางอีเมล',
+    description: 'ร้านตรวจยอดเงินเข้าแล้วส่งลิงก์ทำสำเนาเทมเพลตไปที่อีเมลของคุณ',
+  },
+];
+
+/* ---------- 8) FAQ ---------- */
+const faqItems: FaqItem[] = [
+  {
+    question: 'ใช้กับ Excel ได้ไหม',
+    answer:
+      'ไม่ได้ เทมเพลตของร้านทำมาให้ใช้กับ Google Sheets เท่านั้น สูตรและฟังก์ชันบางอย่างทำงานต่างจาก Excel\n\nใช้ฟรีผ่านเบราว์เซอร์หรือแอป Google Sheets บนมือถือ ขอแค่มีบัญชี Google',
+  },
+  {
+    question: 'ได้ไฟล์ยังไง',
+    answer:
+      'หลังร้านตรวจเจอยอดเงินเข้าแล้ว จะส่งลิงก์ทำสำเนาไปที่อีเมลที่คุณกรอกตอนสั่งซื้อ กดลิงก์แล้วกด "ทำสำเนา" ไฟล์จะถูกคัดลอกเข้า Google Drive ของคุณ',
+  },
+  {
+    question: 'นานแค่ไหนถึงได้ไฟล์',
+    answer: settings.deliveryPromise
+      ? `ร้านส่งลิงก์ภายใน ${settings.deliveryPromise} หลังตรวจเจอยอดเงินเข้า ร้านตรวจและส่งเองทุกออร์เดอร์ (ไม่ใช่ระบบอัตโนมัติ)`
+      : 'TODO: ตั้งค่า delivery_promise (ระยะเวลาส่งลิงก์) ในหลังบ้าน แล้วคำตอบนี้จะขึ้นเอง',
+  },
+  {
+    question: 'แก้ไขไฟล์เองได้ไหม',
+    answer:
+      'ได้ ไฟล์ที่ทำสำเนาไปอยู่ใน Google Drive ของคุณเอง เพิ่มคอลัมน์ แก้หัวตาราง หรือปรับสีได้ตามสะดวก\n\nถ้าอยากให้ร้านช่วยปรับให้เข้ากับงานของคุณ ดูได้ที่หน้ารับแก้งาน',
+  },
+  {
+    question: 'ขอใบเสร็จได้ไหม',
+    answer: 'TODO: เจ้าของร้านตัดสินใจเรื่องการออกใบเสร็จ (ออกได้ไหม รูปแบบไหน ขอยังไง) แล้วใส่คำตอบที่นี่',
+  },
+];
 ---
 
 <BaseLayout
-  title="Medeow Sheets"
-  description="เทมเพลต Google Sheets ใช้ได้ทันที สำหรับคนทำงานออฟฟิศ กำลังจะเปิดเร็วๆ นี้"
+  title="Medeow Sheets | เทมเพลต Google Sheets สำหรับคนทำงานออฟฟิศ"
+  description="เทมเพลต Google Sheets ภาษาไทยสำหรับคนทำงานออฟฟิศ รายงานประจำสัปดาห์ ติดตามงานทีม สรุปวันลาและ OT ซื้อแล้วใช้ได้ทันที"
 >
-  <main class="flex min-h-dvh items-center justify-center px-6 text-center">
-    <h1 class="text-3xl font-bold sm:text-5xl">Medeow Sheets กำลังจะเปิดเร็วๆ นี้</h1>
+  {
+    settings.announcement && (
+      <div class="bg-accent text-on-accent">
+        <p class="mx-auto max-w-6xl px-5 py-2 text-center text-sm font-semibold sm:px-8 sm:py-2.5 sm:text-base">
+          {settings.announcement}
+        </p>
+      </div>
+    )
+  }
+
+  <Navbar />
+
+  <main id="main">
+    <!-- 1) Hero -->
+    <Section tone="glow" class="home-hero">
+      <div class="grid items-center gap-12 lg:grid-cols-[1.05fr_1fr] lg:gap-10">
+        <div>
+          <p class="mb-4 flex items-center gap-3 text-sm font-bold tracking-wide text-accent">
+            <span class="h-0.5 w-6 rounded-full bg-accent" aria-hidden="true"></span>
+            เทมเพลต Google Sheets ภาษาไทย
+          </p>
+          <!-- แบ่งเป็น 2 วลี ให้ขึ้นบรรทัดใหม่ระหว่างวลี ไม่ตัดกลางคำ -->
+          <h1 class="text-display lg:text-[3.5rem] xl:text-[3.75rem]">
+            <span class="inline-block">รายงานทุกสัปดาห์</span>{' '}
+            <span class="inline-block">เสร็จใน <span class="text-accent">1 คลิก</span></span>
+          </h1>
+          <p class="mt-5 max-w-xl text-lg text-muted sm:text-xl">
+            เทมเพลต Google Sheets สำหรับคนทำงานออฟฟิศ ซื้อแล้วใช้ได้ทันที
+          </p>
+          <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <Button href="/products" size="lg">ดูเทมเพลต</Button>
+            <Button href="/services" size="lg" variant="secondary">รับแก้งาน</Button>
+          </div>
+        </div>
+
+        {
+          shelfProducts.length > 0 && (
+            <ProductShelf
+              products={shelfProducts}
+              label="เทมเพลตบนชั้นวาง"
+              headingLevel={2}
+              class="home-hero__shelf"
+            />
+          )
+        }
+      </div>
+    </Section>
+
+    <!-- 2) ปัญหาที่แก้ -->
+    <Section
+      id="problems"
+      kicker="ปัญหาที่แก้"
+      title="งานซ้ำๆ ที่ไม่ควรต้องทำมือทุกสัปดาห์"
+      description="แต่ละเทมเพลตทำมาแก้งานน่าเบื่อหนึ่งเรื่องให้จบในชีตเดียว"
+      tone="surface"
+    >
+      <ul class="grid gap-5 md:grid-cols-3">
+        {
+          problems.map((problem, index) => (
+            <Card as="li" class="flex flex-col">
+              <span
+                class="grid size-11 place-items-center rounded-full border border-accent/40 bg-accent/10 text-lg font-bold text-accent"
+                aria-hidden="true"
+              >
+                {index + 1}
+              </span>
+              <h3 class="mt-4 text-xl font-bold">{problem.title}</h3>
+              <p class="mt-2 text-muted">{problem.pain}</p>
+              <p class="mt-4 border-t border-border pt-4 font-semibold text-text">
+                <span class="text-accent">แก้ด้วย: </span>
+                {problem.fix}
+              </p>
+              {problem.href && (
+                <a
+                  href={problem.href}
+                  class="mt-auto inline-flex min-h-11 items-center gap-1.5 pt-4 font-bold text-accent underline-offset-4 hover:underline"
+                >
+                  ดู{problem.productName}
+                  <span aria-hidden="true">→</span>
+                </a>
+              )}
+            </Card>
+          ))
+        }
+      </ul>
+    </Section>
+
+    <!-- 3) สินค้าทั้งหมด -->
+    <Section
+      id="products"
+      kicker="สินค้าทั้งหมด"
+      title="เลือกเทมเพลตที่ตรงกับงานของคุณ"
+    >
+      {
+        products.length > 0 ? (
+          <ul class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {products.map((product) => (
+              <li class="flex">
+                <ProductCard
+                  product={product}
+                  href={productHref(product)}
+                  cta="ดูรายละเอียด"
+                  class="w-full"
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="text-muted">ยังไม่มีสินค้าบนหน้าร้าน กลับมาดูใหม่เร็วๆ นี้</p>
+        )
+      }
+    </Section>
+
+    <!-- 4) ชุดรวม (คำนวณจาก getBundleSummary ไม่มีชุดหรือข้อมูลไม่ครบ = ไม่แสดงส่วนนี้) -->
+    {
+      bundleSummary && (
+        <Section id="bundle" tone="glow">
+          <Card glow class="grid gap-8 p-6 sm:p-10 lg:grid-cols-[1.2fr_1fr] lg:items-center">
+            <div>
+              <div class="flex flex-wrap gap-2">
+                <Badge variant="accent">ชุดรวม {bundleSummary.items.length} ชิ้น</Badge>
+                {!bundleSummary.bundle.purchasable && <Badge>เร็วๆ นี้</Badge>}
+              </div>
+              <h2 id="bundle-title" class="text-title mt-4">
+                {bundleSummary.bundle.name}
+              </h2>
+              {bundleSummary.bundle.tagline && (
+                <p class="mt-3 text-lg text-muted">{bundleSummary.bundle.tagline}</p>
+              )}
+              <ul class="mt-6 grid gap-2">
+                {bundleSummary.items.map((item) => (
+                  <li class="flex items-start gap-3">
+                    <span class="mt-0.5 font-bold text-accent" aria-hidden="true">
+                      ✓
+                    </span>
+                    <span>
+                      {item.name}
+                      <span class="text-muted"> ({formatBaht(item.priceBaht)})</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div class="rounded-card border border-border bg-bg p-5 sm:p-6">
+              <dl class="grid gap-3">
+                <div class="flex items-baseline justify-between gap-4">
+                  <dt class="text-muted">ซื้อแยกทีละชิ้น</dt>
+                  <dd class="font-semibold">{formatBaht(bundleSummary.separateTotalBaht)}</dd>
+                </div>
+                <div class="flex items-center justify-between gap-4">
+                  <dt class="text-muted">ราคาชุดรวม</dt>
+                  <dd>
+                    <PriceTag amount={bundleSummary.bundle.priceBaht} size="lg" />
+                  </dd>
+                </div>
+                {bundleSummary.savingsSatang > 0 && (
+                  <div class="flex items-baseline justify-between gap-4 border-t border-border pt-3">
+                    <dt class="font-semibold">ประหยัด</dt>
+                    <dd class="text-xl font-bold text-accent">
+                      {formatBaht(bundleSummary.savingsBaht)} ({bundleSummary.savingsPercent}%)
+                    </dd>
+                  </div>
+                )}
+              </dl>
+              <Button href={productHref(bundleSummary.bundle)} fullWidth size="lg" class="mt-6">
+                ดูชุดรวม
+              </Button>
+            </div>
+          </Card>
+        </Section>
+      )
+    }
+
+    <!-- 5) วิธีซื้อ -->
+    <Section
+      id="how-to-buy"
+      kicker="วิธีซื้อ"
+      title="ซื้อง่าย 3 ขั้น ไม่ต้องสมัครสมาชิก"
+      tone="surface"
+    >
+      <StepList steps={buySteps} layout="row" />
+    </Section>
+
+    <!-- 6) คลิปจากช่อง @medeow -->
+    <Section
+      id="video"
+      kicker="YouTube"
+      title={`คลิปจากช่อง ${youtube.handle}`}
+    >
+      <div class="grid gap-8 lg:grid-cols-[1.6fr_1fr] lg:items-center">
+        {
+          homeVideo.youtubeId ? (
+            <YouTubeLite youtubeId={homeVideo.youtubeId} title={homeVideo.title} />
+          ) : (
+            <div class="grid aspect-video place-items-center rounded-card border border-dashed border-accent/60 bg-surface p-6 text-center">
+              <p class="font-semibold text-accent">
+                TODO: ใส่ youtubeId ของคลิปใน src/config/site.ts (homeVideo)
+              </p>
+            </div>
+          )
+        }
+        <div>
+          <p class="text-lg text-muted">
+            ดูคลิปอื่นๆ ได้ที่ช่อง YouTube ของร้าน
+          </p>
+          <Button
+            href={youtube.href}
+            variant="secondary"
+            class="mt-5"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ไปที่ช่อง {youtube.handle}
+            <span class="sr-only"> (เปิดในแท็บใหม่)</span>
+            <span aria-hidden="true">↗</span>
+          </Button>
+        </div>
+      </div>
+    </Section>
+
+    <!-- 7) ชวนไปหน้ารับแก้งาน และรับของฟรี -->
+    <Section id="more" tone="surface">
+      <div class="grid gap-5 lg:grid-cols-2">
+        <Card glow class="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8 lg:flex-col lg:items-start">
+          <div>
+            <h2 class="text-2xl font-bold">มีไฟล์อยู่แล้ว แต่อยากให้ทำงานเองได้มากขึ้น?</h2>
+            <p class="mt-2 text-muted">
+              รับปรับไฟล์ Google Sheets และทำระบบอัตโนมัติเล็กๆ ให้เข้ากับงานของคุณ
+            </p>
+          </div>
+          <Button href="/services" class="shrink-0">ดูบริการรับแก้งาน</Button>
+        </Card>
+        <Card class="flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-8 lg:flex-col lg:items-start">
+          <div>
+            <h2 class="text-2xl font-bold">ลองของฟรีก่อน</h2>
+            <p class="mt-2 text-muted">รับเทมเพลตฟรีทางอีเมล ลองใช้ก่อนตัดสินใจซื้อ</p>
+          </div>
+          <Button href="/free" variant="secondary" class="shrink-0">รับของฟรี</Button>
+        </Card>
+      </div>
+    </Section>
+
+    <!-- 8) FAQ -->
+    <Section id="faq" kicker="คำถามที่พบบ่อย" title="สงสัยอะไร ดูตรงนี้ก่อน">
+      <FAQ items={faqItems} name="home-faq" exclusive class="max-w-3xl" />
+    </Section>
   </main>
+
+  <Footer />
 </BaseLayout>
+
+<style>
+  /* ชั้นวางใน hero: ชั้นละ 2 กล่องทุกขนาดจอ (ช่องแคบกว่าหน้าเต็ม) */
+  :global(.home-hero__shelf .shelf__grid) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* กล่องในหัวหน้าเล็กกว่าปกติ ให้ชั้น 2 แถวไม่ดัน hero ยาวเกินจอ */
+  :global(.home-hero__shelf .shelf-item__stage .product-box) {
+    max-width: 9.5rem;
+  }
+</style>

@@ -47,3 +47,18 @@ export function getContactEmail(): string | null {
   const value = (import.meta.env.PUBLIC_CONTACT_EMAIL ?? '').trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : null;
 }
+
+/**
+ * คลิปที่โชว์บนหน้าแรก (ส่วน "คลิปจากช่อง @medeow")
+ * youtubeId = รหัส 11 ตัวท้ายลิงก์ YouTube เช่น https://www.youtube.com/watch?v=XXXXXXXXXXX → 'XXXXXXXXXXX'
+ * TODO เจ้าของร้าน: ใส่ youtubeId และชื่อคลิปจริง (ตอนนี้เป็น null หน้าแรกจะแสดงกล่อง TODO แทนคลิป)
+ */
+export const homeVideo: { youtubeId: string | null; title: string } = {
+  youtubeId: null,
+  title: 'TODO: ชื่อคลิปจากช่อง @medeow',
+};
+
+/** ลิงก์ไปหน้าสินค้า: ชุดรวมไปหน้า /bundle สินค้าเดี่ยวไปหน้า /products/<slug> */
+export function productHref(product: { slug: string; type: 'single' | 'bundle' }): string {
+  return product.type === 'bundle' ? '/bundle' : `/products/${product.slug}`;
+}
