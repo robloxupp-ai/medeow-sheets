@@ -1,0 +1,14 @@
+# ตั้งค่า Supabase CLI ของโปรเจกต์นี้ (ใช้กับคำสั่ง npx supabase ...)
+# ไฟล์นี้ไม่มีค่าลับ ค่าที่ไม่ได้เขียนไว้ใช้ค่าเริ่มต้นของ CLI
+# หมายเหตุ: ค่าในไฟล์นี้มีผลกับ Supabase ที่รันบนเครื่อง (supabase start) เท่านั้น
+#           ไม่เปลี่ยนการตั้งค่าของโปรเจกต์จริงบนเว็บ Supabase
+
+project_id = "medeow-sheets"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[auth]
+# ไม่เปิดให้คนทั่วไปสมัครสมาชิก (แอดมินสร้างบัญชีจากหน้า Dashboard เท่านั้น)
+enable_signup = false

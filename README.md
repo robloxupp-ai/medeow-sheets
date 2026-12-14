@@ -29,6 +29,7 @@
 | `npm run dev` | เปิดเว็บทดสอบบนเครื่อง แก้ไฟล์แล้วหน้าเว็บอัปเดตเอง |
 | `npm run build` | สร้างเว็บฉบับจริงไว้ในโฟลเดอร์ `dist/` (ต้องผ่านทุกครั้งก่อนขึ้นเว็บ) |
 | `npm run preview` | เปิดดูเว็บฉบับที่ build แล้ว (จำลอง Cloudflare Workers บนเครื่อง ต้อง `npm run build` ก่อน) |
+| `npm run test:rls` | ทดสอบว่าคนทั่วไปอ่าน/แก้ข้อมูลลับใน Supabase ไม่ได้ (ดูหัวข้อ "ฐานข้อมูล Supabase") |
 
 ## โครงสร้างโฟลเดอร์
 
@@ -45,6 +46,9 @@ src/middleware.ts            ใส่ security headers ให้หน้าท
 src/lib/security-headers.ts  กฎ security headers ทั้งหมด (แก้ที่นี่ที่เดียว)
 integrations/                โค้ดเสริมตอน build (เขียนไฟล์ _headers ให้หน้าไฟล์นิ่ง)
 cloudflare.config.ts         ตั้งค่า Worker บน Cloudflare (ชื่อ, compatibility date, binding)
+supabase/migrations/         โครงสร้างฐานข้อมูล (ตาราง, RLS, Storage) แก้ฐานข้อมูลผ่านไฟล์ที่นี่เท่านั้น
+supabase/seed.sql            สินค้าเริ่มต้น
+scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ์ (npm run test:rls)
 ```
 
 ผลการ build อยู่ใน `.cloudflare/output/` (ไม่ขึ้น git)
@@ -136,3 +140,65 @@ npx cf deploy
 
 คำสั่งแรกเปิดเบราว์เซอร์ให้ล็อกอิน Cloudflare (ทำครั้งเดียว) คำสั่งที่สอง build แล้วอัปโหลดขึ้น Worker
 ถ้าอยากลองก่อนโดยไม่อัปโหลด ใช้ `npx cf deploy --dry-run`
+
+## ฐานข้อมูล Supabase
+
+โครงสร้างฐานข้อมูลทั้งหมดอยู่ในไฟล์ `supabase/migrations/*.sql` **ห้ามสร้างหรือแก้ตารางในหน้าเว็บ Supabase**
+ถ้าต้องเปลี่ยนโครงสร้าง ให้เพิ่มไฟล์ migration ใหม่ แล้วสั่ง `db push`
+
+| ตาราง | ใครอ่านได้ | ใครแก้ได้ |
+| --- | --- | --- |
+| `products` | ทุกคน (ยกเว้น `draft`) | แอดมิน |
+| `settings` | ทุกคน เฉพาะค่า `is_public` | แอดมิน |
+| `product_secrets`, `orders`, `quote_requests`, `free_signups`, `admins` | แอดมิน | แอดมิน |
+| `audit_log` | แอดมิน | เพิ่มได้อย่างเดียว ห้ามแก้/ลบ (แม้แต่ service_role) |
+
+"แอดมิน" = อยู่ในตาราง `admins` **และ** ล็อกอินผ่าน TOTP แล้ว (aal2) ลูกค้าไม่มีบัญชี
+ข้อมูลจากลูกค้า (ออร์เดอร์ ฟอร์ม ไฟล์) ถูกบันทึกโดยโค้ดฝั่งเซิร์ฟเวอร์หลังตรวจแล้วเท่านั้น
+
+Storage: `slips` และ `quote-files` เป็นแบบส่วนตัว (แอดมินเปิดดูผ่าน signed URL อายุสั้น)
+`product-images` เปิดดูได้ทุกคน แต่อัปโหลด/ลบได้เฉพาะแอดมิน
+
+### ครั้งแรก: สร้างฐานข้อมูลจากไฟล์ migration
+
+ทำใน PowerShell ที่โฟลเดอร์โปรเจกต์
+
+1. สร้างโปรเจกต์ที่ https://supabase.com/dashboard (ถ้ายังไม่มี) เลือก Region **Southeast Asia (Singapore)**
+   ตั้ง Database password ยาวๆ แล้วเก็บในตัวจัดการรหัสผ่าน (ใช้ตอน `link`)
+2. ติดตั้ง Supabase CLI ไว้ในโปรเจกต์ แล้วเช็กว่าใช้ได้
+   ```powershell
+   npm install supabase --save-dev
+   npx supabase --version
+   ```
+3. ล็อกอิน (เปิดเบราว์เซอร์ให้กดยืนยัน ทำครั้งเดียว)
+   ```powershell
+   npx supabase login
+   ```
+4. เชื่อมโฟลเดอร์นี้กับโปรเจกต์ (Project ref ดูได้จาก Project Settings → General) ระบบจะถาม Database password
+   ```powershell
+   npx supabase link --project-ref <project-ref>
+   ```
+5. ดูก่อนว่าจะสร้างอะไรบ้าง (ยังไม่เปลี่ยนอะไร) แล้วค่อยสั่งจริงพร้อมใส่สินค้าเริ่มต้น
+   ```powershell
+   npx supabase db push --remote --dry-run
+   npx supabase db push --remote --include-seed
+   ```
+   (CLI รุ่น 3 ขึ้นไปต้องใส่ `--remote` ไม่อย่างนั้นจะพยายามส่งเข้าฐานข้อมูลบนเครื่อง)
+6. ปิดการสมัครสมาชิก: Dashboard → **Authentication** → **Sign In / Providers** → ปิด **Allow new users to sign up** → Save
+7. ใส่ค่าใน `.env`: `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+   (Project Settings → API Keys) แล้วรัน
+   ```powershell
+   npm run test:rls
+   ```
+   ต้องได้ "ผ่านทั้งหมด" ถ้ามีข้อ "ไม่ผ่าน" ห้ามเปิดเว็บจริง
+8. Dashboard → **Advisors** → **Security Advisor** กด Refresh ต้องไม่มีรายการระดับ **Error**
+
+### เพิ่มแอดมินคนแรก (ทำตอนทำหลังบ้าน)
+
+1. Dashboard → **Authentication** → **Users** → **Add user** → **Create new user** ใส่อีเมลร้านและรหัสผ่านยาวๆ
+2. Dashboard → **SQL Editor** วางคำสั่งนี้ (เปลี่ยนอีเมล) แล้วกด Run
+   ```sql
+   insert into public.admins (user_id, email)
+   select id, email from auth.users where email = 'อีเมลแอดมิน';
+   ```
+   (นี่คือการเพิ่มข้อมูล ไม่ใช่เปลี่ยนโครงสร้าง จึงทำใน SQL Editor ได้)

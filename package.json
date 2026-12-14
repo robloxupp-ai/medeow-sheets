@@ -10,11 +10,13 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "generate-types": "cf workers types"
+    "generate-types": "cf workers types",
+    "test:rls": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-rls.ts"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^15.0.0",
     "@fontsource/ibm-plex-sans-thai": "^5.3.1",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.5.1",
     "cf": "^1.1.0",
