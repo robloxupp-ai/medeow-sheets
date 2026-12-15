@@ -5,8 +5,9 @@
  * ต้องมีใน .env: PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
  *
  * สร้างผู้ใช้ทดสอบชั่วคราว (อีเมล @example.com รหัสผ่านสุ่ม) 1 คนเป็นแอดมิน + ตั้ง TOTP ให้เป็น aal2
- * สร้างสินค้า draft + ออร์เดอร์ทดสอบ 2 รายการ (ยอด 1.01 / 1.02 บาท ไม่ชนออร์เดอร์จริง)
- * จบแล้วลบผู้ใช้ ออร์เดอร์ และสินค้าทดสอบทิ้งเสมอ
+ * สร้างสินค้า draft + ออร์เดอร์ทดสอบ 3 รายการ (ยอด 1.01–1.03 บาท ไม่ชนออร์เดอร์จริง) + รูปสลิปทดสอบ 1 ไฟล์
+ * จบแล้วลบผู้ใช้ ออร์เดอร์ สินค้า และไฟล์สลิปทดสอบทิ้งเสมอ
+ * มีเทสต์รอให้ลิงก์สลิปหมดอายุ (~65 วินาที) ทั้งไฟล์จึงใช้เวลาประมาณ 1.5 นาที
  * (แถวใน audit_log ที่เกิดจากการทดสอบลบไม่ได้ตามออกแบบ มี target_id เป็นเลขออร์เดอร์ทดสอบ)
  *
  * service_role ใช้แค่สร้าง/ลบข้อมูลทดสอบ ทุกการ "ลอง" ใช้ anon key + session ของแอดมินทดสอบ
@@ -17,11 +18,20 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   countAwaitingReview,
   createAdminOrderRepository,
+  createSlipUrl,
   getDeliveryItems,
+  getOrderAudits,
   getOrderDetail,
   listOrders,
 } from '../src/lib/admin/orders/repository.server';
-import { transitionOrder } from '../src/lib/admin/orders/service';
+import { saveAdminNote, transitionOrder } from '../src/lib/admin/orders/service';
+import { parseSearch } from '../src/lib/admin/orders/schemas';
+
+/** PNG 1x1 จุด (ไฟล์สลิปทดสอบ) */
+const PNG_1PX = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC',
+  'base64',
+);
 
 const url = process.env.PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, '') ?? '';
 const anonKey = process.env.PUBLIC_SUPABASE_ANON_KEY?.trim() ?? '';
@@ -55,6 +65,7 @@ describe.skipIf(!configured)('หลังบ้านออร์เดอร�
   let userId = '';
   const codes: string[] = [];
   const bankRef = `TEST-${runId.toUpperCase()}-${randomBytes(3).toString('hex').toUpperCase()}`;
+  const slipPath = `test/${fixtureSlug}.png`;
 
   beforeAll(async () => {
     const product = await service
@@ -63,7 +74,7 @@ describe.skipIf(!configured)('หลังบ้านออร์เดอร�
       .select('id')
       .single();
     if (product.error) throw new Error(`สร้างสินค้าทดสอบไม่ได้: ${product.error.message}`);
-    for (const amount of [101, 102]) {
+    for (const amount of [101, 102, 103]) {
       const order = await service
         .from('orders')
         .insert({
@@ -81,6 +92,11 @@ describe.skipIf(!configured)('หลังบ้านออร์เดอร�
       if (order.error) throw new Error(`สร้างออร์เดอร์ทดสอบไม่ได้: ${order.error.message}`);
       codes.push(order.data.code as string);
     }
+
+    const uploaded = await service.storage.from('slips').upload(slipPath, PNG_1PX, { contentType: 'image/png' });
+    if (uploaded.error) throw new Error(`อัปโหลดสลิปทดสอบไม่ได้: ${uploaded.error.message}`);
+    const withSlip = await service.from('orders').update({ slip_path: slipPath, slip_upload_count: 1 }).eq('code', codes[0]);
+    if (withSlip.error) throw new Error(`ใส่สลิปทดสอบไม่ได้: ${withSlip.error.message}`);
 
     const email = `admin-orders-test-${runId}-${randomBytes(3).toString('hex')}@example.com`;
     const password = randomBytes(24).toString('base64url');
@@ -106,6 +122,8 @@ describe.skipIf(!configured)('หลังบ้านออร์เดอร�
   }, 60_000);
 
   afterAll(async () => {
+    const f = await service.storage.from('slips').remove([slipPath]);
+    if (f.error) console.error(`⚠️ ลบไฟล์สลิปทดสอบไม่ได้ ลบ ${slipPath} ใน Storage > slips เอง`);
     const o = await service.from('orders').delete().eq('customer_email', fixtureEmail);
     const p = await service.from('products').delete().eq('slug', fixtureSlug);
     if (o.error || p.error) console.error(`⚠️ ลบข้อมูลทดสอบไม่ครบ ค้นหา ${fixtureSlug} ใน Dashboard แล้วลบเอง`);
@@ -126,16 +144,47 @@ describe.skipIf(!configured)('หลังบ้านออร์เดอร�
     expect(row.data?.status).toBe('slip_uploaded');
   });
 
-  it('รายการ: เห็นออร์เดอร์ทดสอบ ค้นด้วยอีเมลได้ และนับรอตรวจได้', async () => {
-    const { items, total } = await listOrders(admin, {
-      status: 'all',
-      search: { kind: 'email', pattern: `%${fixtureEmail.replace(/_/g, '\\_')}%` },
-      page: 1,
-    });
-    expect(total).toBe(2);
-    expect(items.map((i) => i.code).sort()).toEqual([...codes].sort());
-    expect(await countAwaitingReview(admin)).toBeGreaterThanOrEqual(2);
+  it('รายการ: ค้นด้วยอีเมล / เลขออร์เดอร์ และกรองตามสถานะได้ นับรอตรวจได้', async () => {
+    const byEmail = parseSearch(fixtureEmail).search;
+    const all = await listOrders(admin, { status: 'all', search: byEmail, page: 1 });
+    expect(all.total).toBe(3);
+    expect(all.items.map((i) => i.code).sort()).toEqual([...codes].sort());
+
+    const byCode = await listOrders(admin, { status: 'all', search: parseSearch(codes[1].toLowerCase()).search, page: 1 });
+    expect(byCode.items.map((i) => i.code)).toEqual([codes[1]]);
+    const byPartialCode = await listOrders(admin, { status: 'all', search: parseSearch(codes[1].slice(3)).search, page: 1 });
+    expect(byPartialCode.items.map((i) => i.code)).toContain(codes[1]);
+
+    const waiting = await listOrders(admin, { status: 'slip_uploaded', search: byEmail, page: 1 });
+    expect(waiting.total).toBe(3);
+    const delivered = await listOrders(admin, { status: 'delivered', search: byEmail, page: 1 });
+    expect(delivered.total).toBe(0);
+    expect(await countAwaitingReview(admin)).toBeGreaterThanOrEqual(3);
   });
+
+  it(
+    'สลิป: เปิดได้ผ่าน signed URL ของแอดมิน, URL สาธารณะเปิดไม่ได้, aal1 ขอ URL ไม่ได้, หมดอายุหลัง 60 วินาที',
+    async () => {
+      const signed = await createSlipUrl(admin, slipPath);
+      expect(signed).toMatch(/\/storage\/v1\/object\/sign\/slips\//);
+      expect(new URL(signed!).searchParams.get('token')).toBeTruthy();
+      const first = await fetch(signed!);
+      expect(first.status).toBe(200);
+      expect(first.headers.get('content-type')).toContain('image/png');
+
+      const publicUrl = `${url}/storage/v1/object/public/slips/${slipPath}`;
+      expect((await fetch(publicUrl)).status).toBeGreaterThanOrEqual(400);
+
+      const notAdmin = await aal1.storage.from('slips').createSignedUrl(slipPath, 60);
+      expect(notAdmin.data?.signedUrl ?? null).toBeNull();
+
+      // ลิงก์อายุ 60 วินาที: รอ 65 วินาทีแล้วต้องเปิดไม่ได้
+      await new Promise((resolve) => setTimeout(resolve, 65_000));
+      const expired = await fetch(signed!);
+      expect(expired.status).toBeGreaterThanOrEqual(400);
+    },
+    90_000,
+  );
 
   it('deliver ก่อน verify ไม่ได้', async () => {
     const repo = createAdminOrderRepository(admin);
@@ -214,5 +263,50 @@ describe.skipIf(!configured)('หลังบ้านออร์เดอร�
     });
     const detail = await getOrderDetail(admin, codes[1]);
     expect(detail).toMatchObject({ status: 'rejected', rejectReason: 'ไม่พบเงินเข้า (ทดสอบ)' });
+  });
+
+  it('กดปุ่มยืนยันซ้ำเร็วๆ 5 ครั้งพร้อมกัน → สำเร็จครั้งเดียว audit 1 แถว', async () => {
+    const repo = createAdminOrderRepository(admin);
+    const ref = `${bankRef}-C`;
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => transitionOrder(repo, codes[2], { action: 'verify', bankRef: ref })),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.kind === 'wrong_status')).toHaveLength(4);
+    const row = await service.from('orders').select('status, bank_ref').eq('code', codes[2]).single();
+    expect(row.data).toEqual({ status: 'verified', bank_ref: ref });
+    const audits = await getOrderAudits(admin, codes[2]);
+    expect(audits.filter((a) => a.action === 'admin.order.verify')).toHaveLength(1);
+  });
+
+  it('กดบันทึกว่าส่งแล้วซ้ำเร็วๆ 5 ครั้งพร้อมกัน → สำเร็จครั้งเดียว delivered_at ไม่ถูกทับ', async () => {
+    const repo = createAdminOrderRepository(admin);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => transitionOrder(repo, codes[2], { action: 'deliver' })),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    const before = await service.from('orders').select('delivered_at').eq('code', codes[2]).single();
+    await transitionOrder(repo, codes[2], { action: 'deliver' });
+    const after = await service.from('orders').select('status, delivered_at').eq('code', codes[2]).single();
+    expect(after.data).toEqual({ status: 'delivered', delivered_at: before.data?.delivered_at });
+    const audits = await getOrderAudits(admin, codes[2]);
+    expect(audits.filter((a) => a.action === 'admin.order.deliver')).toHaveLength(1);
+  });
+
+  it('ทุกการกดบันทึกใน audit_log ในชื่อแอดมิน (verify, deliver, reject, note) และไม่มีลิงก์ใน log', async () => {
+    const repo = createAdminOrderRepository(admin);
+    expect(await saveAdminNote(repo, codes[1], 'โน้ตทดสอบ')).toEqual({ ok: true, auditFailed: false });
+    const { data } = await service
+      .from('audit_log')
+      .select('admin_id, action, target_id, detail')
+      .eq('target_table', 'orders')
+      .in('target_id', codes);
+    const rows = data ?? [];
+    expect(rows.every((r) => r.admin_id === userId)).toBe(true);
+    const actions = (code: string) => rows.filter((r) => r.target_id === code).map((r) => r.action).sort();
+    expect(actions(codes[0])).toEqual(['admin.order.deliver', 'admin.order.verify']);
+    expect(actions(codes[1])).toEqual(['admin.order.note', 'admin.order.reject']);
+    expect(actions(codes[2])).toEqual(['admin.order.deliver', 'admin.order.verify']);
+    expect(JSON.stringify(rows)).not.toMatch(/docs\.google\.com|โน้ตทดสอบ/);
   });
 });
