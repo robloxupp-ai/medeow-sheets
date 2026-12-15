@@ -23,6 +23,8 @@ import {
   openCustomerOrder,
 } from '../../src/lib/orders/service';
 import { buildPromptPayPayload, promptPayQrDataUrl, renderQrSvg } from '../../src/lib/orders/promptpay.server';
+import { guardForm } from '../../src/lib/security/guard';
+import { createMemoryLimiter, LIMITS } from '../../src/lib/security/rate-limit';
 import { createFakeRepo } from './fake-repo';
 
 const NOW = new Date('2026-12-15T03:00:00Z');
@@ -119,6 +121,34 @@ describe('ยอดเงินไม่ซ้ำ', () => {
     // ชนรหัส → รอบถัดไปใช้รหัสใหม่
     expect(state.insertCalls[2].code).not.toBe(state.insertCalls[1].code);
     expect(state.orders).toHaveLength(1);
+  });
+
+  it('2 ออร์เดอร์ที่สั่งพร้อมกันพอดี (สุ่มได้ยอดเดียวกัน) สุดท้ายได้ยอดไม่ซ้ำกัน', async () => {
+    const { repo, state } = setup();
+    // จำลองว่าทั้งสองคำขออ่านรายการยอดที่ใช้แล้วพร้อมกัน ก่อนอีกฝั่งบันทึก และเหลือยอดว่างแค่ 199.50
+    const realList = repo.listPendingAmounts.bind(repo);
+    let staleReads = 2;
+    repo.listPendingAmounts = async (min, max) => {
+      if (staleReads > 0) {
+        staleReads -= 1;
+        const all: number[] = [];
+        for (let a = min; a <= max; a += 1) if (a !== 19950) all.push(a);
+        return all;
+      }
+      return realList(min, max);
+    };
+
+    const [a, b] = await Promise.all([
+      createOrder(repo, { slug: 'weekly-report', name: 'ก', email: 'a@example.com', ipHash: IP }, { now }),
+      createOrder(repo, { slug: 'weekly-report', name: 'ข', email: 'b@example.com', ipHash: IP }, { now }),
+    ]);
+    expect(a.ok && b.ok).toBe(true);
+    const amounts = state.orders.map((o) => o.amountSatang);
+    expect(amounts).toHaveLength(2);
+    expect(amounts).toContain(19950);
+    expect(new Set(amounts).size).toBe(2);
+    // คำขอที่ช้ากว่าชน unique ครั้งหนึ่ง แล้วลองใหม่ด้วยยอดอื่น
+    expect(state.insertCalls.filter((call) => call.amountSatang === 19950)).toHaveLength(2);
   });
 
   it('ยอดของออร์เดอร์ที่ยกเลิกแล้ว ใช้ซ้ำได้', async () => {
@@ -263,6 +293,21 @@ describe('แนบสลิป', () => {
     expect(ctx.state.orders[0].status).toBe('awaiting_payment');
   });
 
+  it('โปรแกรม .exe ที่เปลี่ยนชื่อเป็น .jpg ถูกปฏิเสธ (ดูจากไบต์แรก "MZ" ไม่ใช่นามสกุล)', async () => {
+    const exe = new File([new Uint8Array([0x4d, 0x5a, 0x90, 0x00, 0x03, 0, 0, 0, 0x04, 0, 0, 0, 0xff, 0xff, 0, 0])], 'slip.jpg', {
+      type: 'image/jpeg',
+    });
+    const result = await attachSlip(ctx.repo, { code: ctx.code, token: ctx.token, file: exe, transferAt }, { now: at });
+    expect(result).toEqual({
+      ok: false,
+      reason: 'field',
+      field: 'slip',
+      message: 'รับเฉพาะไฟล์ JPG, PNG, WEBP กรุณาแนบไฟล์ใหม่',
+    });
+    expect(ctx.state.files.size).toBe(0);
+    expect(ctx.state.orders[0].slipUploadCount).toBe(0);
+  });
+
   it('PDF หรือไฟล์ใหญ่เกิน 5 MB ถูกปฏิเสธ', async () => {
     const pdf = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31])], 'slip.png');
     expect(await attachSlip(ctx.repo, { code: ctx.code, token: ctx.token, file: pdf, transferAt }, { now: at }))
@@ -339,6 +384,29 @@ describe('เช็กสถานะด้วยเลขออร์เดอ�
     expect(describeStatus('verified').label).toBe('ตรวจแล้ว');
     expect(describeStatus('delivered').label).toBe('ส่งลิงก์แล้ว');
     expect(describeStatus('rejected', 'ยอดไม่ตรง').detail).toBe('เหตุผล: ยอดไม่ตรง');
+  });
+
+  it(`เดาเลขออร์เดอร์ถี่ๆ: ครั้งที่ ${LIMITS.LOOKUP_LIMITER.limit + 1} ใน 1 นาที โดน 429 ก่อนถึงฐานข้อมูล`, async () => {
+    const limiter = createMemoryLimiter(LIMITS.LOOKUP_LIMITER);
+    const statuses: number[] = [];
+    for (let i = 0; i <= LIMITS.LOOKUP_LIMITER.limit; i += 1) {
+      const request = new Request('https://shop.example/api/order-status', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://shop.example',
+          'CF-Connecting-IP': '203.0.113.9',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: new URLSearchParams({ code: `MS-2222${i % 8 + 2}`, email: 'guess@example.com', 'cf-turnstile-response': 'ok' }),
+      });
+      const result = await guardForm(request, orderLookupSchema, limiter, {
+        config: { siteOrigin: 'https://shop.example', turnstileSecret: 'secret', ipHashSalt: 'salt', isDev: false },
+        fetchImpl: async () => Response.json({ success: true, hostname: 'shop.example', 'error-codes': [] }),
+      });
+      statuses.push(result.ok ? 200 : result.response.status);
+    }
+    expect(statuses.slice(0, -1).every((s) => s === 200)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
   });
 
   it('schema รับเลขออร์เดอร์ตัวเล็กได้ และปฏิเสธรูปแบบแปลก', () => {
