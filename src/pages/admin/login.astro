@@ -1,0 +1,69 @@
+---
+/**
+ * /admin/login หน้าล็อกอินหลังบ้าน (ขั้นที่ 1: อีเมล + รหัสผ่าน + Turnstile)
+ * ส่งฟอร์มไปที่ POST /api/admin/auth/login แล้วพาไปหน้ารหัส 6 หลัก
+ * ไม่มีลิงก์จากหน้าร้าน ไม่มีปุ่มสมัคร/ลืมรหัสผ่าน (แอดมินคนเดียว ดู docs/ADMIN-SETUP.md)
+ */
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import SafeForm from '../../components/SafeForm.astro';
+import FormField from '../../components/ui/FormField.astro';
+import Card from '../../components/ui/Card.astro';
+import Alert from '../../components/ui/Alert.astro';
+
+export const prerender = false;
+
+const expired = Astro.url.searchParams.get('expired') === '1';
+const loggedOut = Astro.url.searchParams.get('logged_out') === '1';
+---
+
+<AdminLayout title="เข้าสู่ระบบ">
+  <div class="mx-auto flex max-w-md flex-col gap-6">
+    <h1 class="text-title">เข้าสู่ระบบหลังบ้าน</h1>
+
+    {
+      expired && (
+        <Alert variant="info" title="ครบ 8 ชั่วโมงแล้ว">
+          เพื่อความปลอดภัย ระบบให้อยู่ในหลังบ้านได้ไม่เกิน 8 ชั่วโมงต่อการล็อกอิน 1 ครั้ง กรุณาล็อกอินใหม่
+        </Alert>
+      )
+    }
+    {
+      loggedOut && (
+        <Alert variant="success" title="ออกจากระบบแล้ว">
+          ปิดหน้านี้ได้เลย
+        </Alert>
+      )
+    }
+
+    <Card>
+      <SafeForm
+        id="admin-login"
+        action="/api/admin/auth/login"
+        submitLabel="เข้าสู่ระบบ"
+        turnstileAction="admin-login"
+        resetOnSuccess={false}
+        successTitle="รหัสผ่านถูกต้อง"
+      >
+        <FormField
+          label="อีเมล"
+          name="email"
+          type="email"
+          autocomplete="username"
+          inputmode="email"
+          required
+          maxlength={254}
+        />
+        <FormField
+          label="รหัสผ่าน"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+          maxlength={200}
+        />
+      </SafeForm>
+    </Card>
+
+    <p class="text-muted">ขั้นต่อไปต้องใส่รหัส 6 หลักจากแอปในมือถือ</p>
+  </div>
+</AdminLayout>

@@ -12,6 +12,7 @@
     "astro": "astro",
     "generate-types": "cf workers types",
     "test:rls": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-rls.ts",
+    "test:admin": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-admin-auth.ts",
     "test": "vitest run"
   },
   "dependencies": {

@@ -1,0 +1,22 @@
+---
+/**
+ * หน้าเมนูหลังบ้านที่ยังไม่ได้ทำ แสดงว่า "เร็วๆ นี้"
+ * งานถัดไปสร้างไฟล์หน้าจริง (เช่น src/pages/admin/orders.astro) ซึ่งจะถูกใช้แทนไฟล์นี้อัตโนมัติ
+ * middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ */
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import Card from '../../components/ui/Card.astro';
+import { findMenuItem } from '../../lib/admin/menu';
+
+export const prerender = false;
+
+const item = Astro.params.section ? findMenuItem(Astro.params.section) : undefined;
+if (!item || item.section === '') return new Response('ไม่พบหน้านี้', { status: 404 });
+---
+
+<AdminLayout title={item.label} menu current={item.href}>
+  <h1 class="text-title">{item.label}</h1>
+  <Card class="mt-6">
+    <p class="text-lg font-semibold">เร็วๆ นี้</p>
+  </Card>
+</AdminLayout>

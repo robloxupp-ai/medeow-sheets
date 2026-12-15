@@ -1,0 +1,123 @@
+---
+/**
+ * /admin/mfa/setup ตั้งแอปรหัส 6 หลักครั้งแรก (TOTP)
+ *
+ * middleware ให้เข้าได้เฉพาะคนที่ผ่านรหัสผ่านแล้ว อยู่ในตาราง admins และ "ยังไม่มี" factor ที่ยืนยันแล้ว
+ * ทุกครั้งที่เปิดหน้านี้: ลบ factor ที่ยังไม่ยืนยันของรอบก่อน แล้วสร้างใหม่ → แสดง QR
+ * ยืนยันด้วยรหัส 6 หลักที่ POST /api/admin/auth/mfa (factor ใหม่จะกลายเป็น verified และ session เป็น aal2)
+ *
+ * ใช้ session ของแอดมินเอง (ไม่ใช้ service_role) และไม่บันทึก secret ลง log
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import SafeForm from '../../../components/SafeForm.astro';
+import FormField from '../../../components/ui/FormField.astro';
+import Card from '../../../components/ui/Card.astro';
+import Alert from '../../../components/ui/Alert.astro';
+
+export const prerender = false;
+
+const supabase = Astro.locals.admin?.supabase;
+let qrCode: string | null = null;
+let secret: string | null = null;
+
+if (supabase) {
+  try {
+    const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+    if (listError) throw new Error(`listFactors: ${listError.message}`);
+    for (const factor of factors?.all ?? []) {
+      if (factor.factor_type === 'totp' && factor.status === 'unverified') {
+        const { error } = await supabase.auth.mfa.unenroll({ factorId: factor.id });
+        if (error) throw new Error(`unenroll: ${error.message}`);
+      }
+    }
+    const { data, error } = await supabase.auth.mfa.enroll({
+      factorType: 'totp',
+      issuer: 'Medeow Sheets',
+      friendlyName: 'Medeow Sheets หลังบ้าน',
+    });
+    if (error) throw new Error(`enroll: ${error.message}`);
+    // qr_code เป็นรูป SVG แบบ data: URL จาก Supabase (CSP อนุญาต img-src data:)
+    if (data.totp.qr_code.startsWith('data:image/svg+xml')) qrCode = data.totp.qr_code;
+    secret = data.totp.secret;
+  } catch (error) {
+    console.error('[admin/mfa/setup]', error instanceof Error ? error.message : error);
+  }
+}
+
+if (!qrCode || !secret) Astro.response.status = 503;
+---
+
+<AdminLayout title="ตั้งรหัส 6 หลัก">
+  <div class="mx-auto flex max-w-xl flex-col gap-6">
+    <h1 class="text-title">ตั้งแอปรหัส 6 หลัก</h1>
+
+    {
+      qrCode && secret ? (
+        <>
+          <ol class="flex list-decimal flex-col gap-2 pl-6 text-lg">
+            <li>ติดตั้งแอปรหัส 6 หลักในมือถือ เช่น Google Authenticator หรือ Microsoft Authenticator</li>
+            <li>ในแอปกด + แล้วเลือก "สแกนคิวอาร์โค้ด" สแกนรูปด้านล่าง</li>
+            <li>ใส่รหัส 6 หลักที่แอปแสดง แล้วกดยืนยัน</li>
+          </ol>
+          <p class="text-muted">
+            ถ้ารีเฟรชหรือเปิดหน้านี้ใหม่ คิวอาร์โค้ดจะเปลี่ยน ให้ลบรายการเก่าในแอปแล้วสแกนอันล่าสุด
+          </p>
+
+          <Card class="flex flex-col items-center gap-4">
+            <img
+              src={qrCode}
+              alt="คิวอาร์โค้ดสำหรับเพิ่มบัญชี Medeow Sheets ในแอปรหัส 6 หลัก"
+              width="220"
+              height="220"
+              class="rounded-lg bg-white p-3"
+            />
+            <details class="w-full">
+              <summary class="min-h-12 cursor-pointer py-3 font-semibold">สแกนไม่ได้? ใส่รหัสตั้งค่าเอง</summary>
+              <p class="text-muted">ในแอปเลือก "ใส่คีย์การตั้งค่า" แล้วพิมพ์รหัสนี้ (ห้ามส่งให้ใคร):</p>
+              <p class="mt-2 break-all rounded-lg bg-surface-2 p-3 font-mono text-lg tracking-wider">{secret}</p>
+            </details>
+          </Card>
+
+          <Alert variant="warning" title="สำคัญ: เตรียมทางสำรองไว้ก่อนมือถือหาย">
+            Supabase ไม่มี "รหัสสำรอง" ให้ ถ้ามือถือหายจะเข้าหลังบ้านไม่ได้ ให้ทำอย่างน้อย 1 ข้อตอนนี้:
+            สแกน QR เดียวกันนี้ในมือถือ/แท็บเล็ตเครื่องที่ 2, หรือเปิดสำรองข้อมูลในแอป
+            (Google Authenticator: ลงชื่อเข้าใช้บัญชี Google ในแอป), หรือจดรหัสตั้งค่าด้านบนเก็บไว้ในที่ปลอดภัย
+            (ห้ามเก็บในแชต/อีเมล) วิธีกู้คืนอยู่ใน docs/ADMIN-SETUP.md
+          </Alert>
+
+          <Card>
+            <SafeForm
+              id="admin-mfa-setup"
+              action="/api/admin/auth/mfa"
+              submitLabel="ยืนยันและเข้าหลังบ้าน"
+              turnstile={false}
+              resetOnSuccess={false}
+              autocomplete="off"
+              successTitle="ตั้งค่าสำเร็จ"
+            >
+              <FormField
+                label="รหัส 6 หลักจากแอป"
+                name="code"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                pattern="[0-9 ]{6,7}"
+                maxlength={7}
+                required
+              />
+            </SafeForm>
+          </Card>
+        </>
+      ) : (
+        <Alert variant="danger" title="สร้างคิวอาร์โค้ดไม่สำเร็จ">
+          กรุณารีเฟรชหน้านี้อีกครั้งในอีกสักครู่ ถ้ายังไม่ได้ ให้ออกจากระบบแล้วล็อกอินใหม่
+        </Alert>
+      )
+    }
+
+    <form method="post" action="/api/admin/auth/logout">
+      <button type="submit" class="min-h-12 font-semibold text-muted underline hover:text-text">
+        ยกเลิกและออกจากระบบ
+      </button>
+    </form>
+  </div>
+</AdminLayout>

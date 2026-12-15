@@ -1,0 +1,48 @@
+---
+/**
+ * /admin/mfa/verify ขั้นที่ 2: ใส่รหัส 6 หลักจากแอป เพื่อยกระดับ session เป็น aal2
+ * middleware ให้เข้าหน้านี้ได้เฉพาะคนที่ผ่านรหัสผ่านแล้ว อยู่ในตาราง admins และตั้งแอปไว้แล้ว
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import SafeForm from '../../../components/SafeForm.astro';
+import FormField from '../../../components/ui/FormField.astro';
+import Card from '../../../components/ui/Card.astro';
+
+export const prerender = false;
+---
+
+<AdminLayout title="ใส่รหัส 6 หลัก">
+  <div class="mx-auto flex max-w-md flex-col gap-6">
+    <h1 class="text-title">ใส่รหัส 6 หลัก</h1>
+    <p class="text-lg">เปิดแอปรหัส 6 หลักในมือถือ (เช่น Google Authenticator) แล้วใส่รหัสของ Medeow Sheets</p>
+
+    <Card>
+      <SafeForm
+        id="admin-mfa-verify"
+        action="/api/admin/auth/mfa"
+        submitLabel="ยืนยัน"
+        turnstile={false}
+        resetOnSuccess={false}
+        autocomplete="off"
+        successTitle="ยืนยันแล้ว"
+      >
+        <FormField
+          label="รหัส 6 หลัก"
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9 ]{6,7}"
+          maxlength={7}
+          required
+          hint="รหัสเปลี่ยนทุก 30 วินาที ใช้รหัสที่แสดงอยู่ตอนนี้"
+        />
+      </SafeForm>
+    </Card>
+
+    <form method="post" action="/api/admin/auth/logout">
+      <button type="submit" class="min-h-12 font-semibold text-muted underline hover:text-text">
+        ยกเลิกและออกจากระบบ
+      </button>
+    </form>
+  </div>
+</AdminLayout>

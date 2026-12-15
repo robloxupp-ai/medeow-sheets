@@ -31,6 +31,7 @@
 | `npm run preview` | เปิดดูเว็บฉบับที่ build แล้ว (จำลอง Cloudflare Workers บนเครื่อง ต้อง `npm run build` ก่อน) |
 | `npm test` | รันเทสต์ชุดป้องกันฟอร์ม (Vitest) ไม่ต้องต่อเน็ตหรือฐานข้อมูล |
 | `npm run test:rls` | ทดสอบว่าคนทั่วไปอ่าน/แก้ข้อมูลลับใน Supabase ไม่ได้ (ดูหัวข้อ "ฐานข้อมูล Supabase") |
+| `npm run test:admin` | ทดสอบด่านหลังบ้านกับ Supabase จริง (สร้างผู้ใช้ทดสอบชั่วคราวแล้วลบทิ้ง) |
 
 ## โครงสร้างโฟลเดอร์
 
@@ -311,12 +312,7 @@ Storage: `slips` และ `quote-files` เป็นแบบส่วนตั
    ต้องได้ "ผ่านทั้งหมด" ถ้ามีข้อ "ไม่ผ่าน" ห้ามเปิดเว็บจริง
 8. Dashboard → **Advisors** → **Security Advisor** กด Refresh ต้องไม่มีรายการระดับ **Error**
 
-### เพิ่มแอดมินคนแรก (ทำตอนทำหลังบ้าน)
+### เพิ่มแอดมินและล็อกอินหลังบ้าน
 
-1. Dashboard → **Authentication** → **Users** → **Add user** → **Create new user** ใส่อีเมลร้านและรหัสผ่านยาวๆ
-2. Dashboard → **SQL Editor** วางคำสั่งนี้ (เปลี่ยนอีเมล) แล้วกด Run
-   ```sql
-   insert into public.admins (user_id, email)
-   select id, email from auth.users where email = 'อีเมลแอดมิน';
-   ```
-   (นี่คือการเพิ่มข้อมูล ไม่ใช่เปลี่ยนโครงสร้าง จึงทำใน SQL Editor ได้)
+ทำตามคู่มือ [docs/ADMIN-SETUP.md](docs/ADMIN-SETUP.md) ทีละขั้น (สร้างผู้ใช้, เพิ่มในตาราง admins,
+ตั้งแอปรหัส 6 หลัก, Cloudflare Access และวิธีกู้คืนถ้ามือถือหาย)

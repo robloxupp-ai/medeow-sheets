@@ -31,6 +31,13 @@ interface Props {
   successTitle?: string;
   /** true = ล้างช่องกรอกหลังส่งสำเร็จ */
   resetOnSuccess?: boolean;
+  /**
+   * false = ไม่มีกล่อง Turnstile (เฉพาะฟอร์มหลังบ้านที่ผ่านรหัสผ่านแล้ว เช่น ใส่รหัส 6 หลัก)
+   * ฟอร์มที่คนทั่วไปส่งได้ต้องเปิดไว้เสมอ
+   */
+  turnstile?: boolean;
+  /** ใส่ autocomplete="off" ที่ฟอร์ม (เช่น ฟอร์มรหัส 6 หลัก) */
+  autocomplete?: 'on' | 'off';
   id?: string;
   class?: string;
 }
@@ -42,6 +49,8 @@ const {
   turnstileAction,
   successTitle = 'ส่งเรียบร้อยแล้ว',
   resetOnSuccess = true,
+  turnstile = true,
+  autocomplete,
   id = 'safe-form',
   class: className,
 } = Astro.props;
@@ -55,6 +64,8 @@ const {
   class:list={['safe-form flex flex-col gap-5', className]}
   data-safe-form
   data-reset-on-success={resetOnSuccess ? 'true' : 'false'}
+  data-turnstile-ready={turnstile ? undefined : 'true'}
+  autocomplete={autocomplete}
 >
   <noscript>
     <Alert variant="warning" title="ฟอร์มนี้ต้องเปิด JavaScript">
@@ -76,9 +87,9 @@ const {
     <input type="text" id={`${id}-website`} name="website" value="" tabindex="-1" autocomplete="off" />
   </div>
 
-  <TurnstileWidget action={turnstileAction} />
+  {turnstile && <TurnstileWidget action={turnstileAction} />}
 
-  <Button type="submit" size="lg" disabled class="w-full sm:w-auto sm:self-start" data-turnstile-submit>
+  <Button type="submit" size="lg" disabled={turnstile} class="w-full sm:w-auto sm:self-start" data-turnstile-submit>
     <span data-submit-label>{submitLabel}</span>
   </Button>
 
@@ -189,7 +200,9 @@ const {
 
       setSubmitting(false);
       // โทเคน Turnstile ใช้ได้ครั้งเดียว ขอใหม่ทุกครั้งหลังส่ง (ทั้งสำเร็จและไม่สำเร็จ)
-      form.dispatchEvent(new CustomEvent('turnstile:reset'));
+      // ยกเว้นตอนกำลังจะพาไปหน้าอื่น (ขอใหม่ไปก็ไม่ได้ใช้)
+      const leaving = ok && typeof body.redirect === 'string';
+      if (!leaving) form.dispatchEvent(new CustomEvent('turnstile:reset'));
 
       if (ok) {
         const redirect = body.redirect;

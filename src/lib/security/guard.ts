@@ -104,7 +104,7 @@ export type GuardResult<T> =
 
 type FormFields = Record<string, unknown>;
 
-const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+export const LOCAL_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 function log(reason: string, detail?: string) {
   // ห้ามใส่ IP หรือข้อมูลลูกค้าใน log
@@ -119,7 +119,7 @@ export async function hashIp(ip: string, salt: string): Promise<string> {
 }
 
 /** อ่าน body ทีละส่วน หยุดทันทีถ้าเกิน max (ไม่เชื่อ Content-Length อย่างเดียว) คืน null ถ้าเกิน */
-async function readBodyLimited(request: Request, max: number): Promise<Uint8Array | null> {
+export async function readBodyLimited(request: Request, max: number): Promise<Uint8Array | null> {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -144,7 +144,7 @@ async function readBodyLimited(request: Request, max: number): Promise<Uint8Arra
 }
 
 /** แปลง body เป็น object: ฟอร์ม (urlencoded / multipart) หรือ JSON คืน null ถ้ารูปแบบไม่รองรับ/เสีย */
-async function parseBody(bytes: Uint8Array, contentType: string): Promise<FormFields | null> {
+export async function parseBody(bytes: Uint8Array, contentType: string): Promise<FormFields | null> {
   const type = contentType.split(';')[0].trim().toLowerCase();
   try {
     if (type === 'application/x-www-form-urlencoded' || type === 'multipart/form-data') {

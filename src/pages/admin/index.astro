@@ -1,0 +1,28 @@
+---
+/**
+ * /admin หน้าแรกหลังบ้าน (ภาพรวม) ยังเป็นหน้าเปล่า ข้อมูลจริงทำในงานที่ 15
+ * middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้น (aal2 + is_admin()) ก่อนถึงหน้านี้
+ */
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import Card from '../../components/ui/Card.astro';
+import { ADMIN_SESSION_MAX_AGE_SECONDS } from '../../lib/admin/access';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+const timeFormat = new Intl.DateTimeFormat('th-TH', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  timeZone: 'Asia/Bangkok',
+});
+const expiresAt = admin ? timeFormat.format(new Date((admin.loginAt + ADMIN_SESSION_MAX_AGE_SECONDS) * 1000)) : '';
+---
+
+<AdminLayout title="ภาพรวม" menu current="/admin">
+  <h1 class="text-title">หลังบ้าน Medeow Sheets</h1>
+  <Card class="mt-6 flex flex-col gap-2">
+    <p class="text-lg font-semibold">ภาพรวม: เร็วๆ นี้</p>
+    <p class="text-muted">เลือกเมนูด้านบน เมนูที่ยังไม่พร้อมจะแสดงว่า "เร็วๆ นี้"</p>
+    {expiresAt && <p class="text-muted">ระบบจะให้ล็อกอินใหม่เวลา {expiresAt} น.</p>}
+  </Card>
+</AdminLayout>
