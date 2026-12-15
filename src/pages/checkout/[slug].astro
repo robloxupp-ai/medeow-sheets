@@ -1,0 +1,187 @@
+---
+/**
+ * หน้าสั่งซื้อ /checkout/<slug> (ทำงานฝั่งเซิร์ฟเวอร์ ห้ามแคช)
+ *
+ * - ร้านปิด (settings.shop_open = false) หรือสินค้าไม่ใช่ available → แสดงว่าปิดรับชั่วคราว ไม่มีฟอร์ม
+ * - ไม่งั้นแสดงสรุปสินค้า + ฟอร์ม (ชื่อ, อีเมล, ยินยอมนโยบาย ไม่ติ๊กไว้ล่วงหน้า)
+ * - ราคาที่แสดงเป็นราคาจากฐานข้อมูล แต่ยอดที่ต้องโอนจริงคิดใหม่ฝั่งเซิร์ฟเวอร์ตอนสร้างออร์เดอร์
+ *   (ฟอร์มส่งแค่ slug ไม่ส่งราคา กติกาข้อ 5)
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SafeForm from '../../components/SafeForm.astro';
+import Alert from '../../components/ui/Alert.astro';
+import Button from '../../components/ui/Button.astro';
+import Card from '../../components/ui/Card.astro';
+import Container from '../../components/ui/Container.astro';
+import FormField from '../../components/ui/FormField.astro';
+import Footer from '../../components/ui/Footer.astro';
+import Navbar from '../../components/ui/Navbar.astro';
+import StepList from '../../components/ui/StepList.astro';
+import { NO_STORE_CACHE_CONTROL } from '../../lib/cache';
+import { formatBaht, getProductBySlug, getPublicSettings, loadShopData } from '../../lib/products';
+import { checkoutHref, policyHref, productHref } from '../../config/site';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL);
+
+const data = await loadShopData('checkout', async () => {
+  const [settings, product] = await Promise.all([getPublicSettings(), getProductBySlug(Astro.params.slug)]);
+  return { settings, product };
+});
+if (data === null) return Astro.rewrite('/maintenance');
+
+const { settings, product } = data;
+if (!product) return new Response(null, { status: 404 });
+if (Astro.params.slug !== product.slug) return Astro.redirect(checkoutHref(product), 301);
+
+const open = settings.shopOpen && product.purchasable;
+const delivery = settings.deliveryPromise;
+
+const steps = [
+  { title: 'กรอกชื่อและอีเมล', description: 'อีเมลนี้ใช้รับลิงก์ทำสำเนาเทมเพลต กรุณาตรวจให้ถูก' },
+  { title: 'สแกน QR พร้อมเพย์แล้วแนบสลิป', description: 'ยอดมีเศษสตางค์ ให้โอนตรงทุกสตางค์' },
+  {
+    title: 'รับลิงก์ทางอีเมล',
+    description: delivery
+      ? `ร้านตรวจยอดเงินเข้าแล้วส่งลิงก์ภายใน ${delivery}`
+      : 'ร้านตรวจยอดเงินเข้าแล้วส่งลิงก์ทำสำเนาให้ทางอีเมล',
+  },
+];
+---
+
+<BaseLayout
+  title={`สั่งซื้อ ${product.name} | Medeow Sheets`}
+  description={`สั่งซื้อ ${product.name} จ่ายผ่าน QR พร้อมเพย์`}
+  noindex
+>
+  <Navbar currentPath="/products" />
+
+  <main id="main" class="section--glow relative py-8 sm:py-12">
+    <Container>
+      <nav aria-label="เส้นทาง" class="mb-6 text-sm">
+        <ol class="flex flex-wrap items-center gap-2 text-muted">
+          <li><a href="/products" class="underline-offset-4 hover:text-text hover:underline">สินค้า</a></li>
+          <li aria-hidden="true">/</li>
+          <li>
+            <a href={productHref(product)} class="underline-offset-4 hover:text-text hover:underline">{product.name}</a>
+          </li>
+          <li aria-hidden="true">/</li>
+          <li class="text-text" aria-current="page">สั่งซื้อ</li>
+        </ol>
+      </nav>
+
+      <h1 class="text-title">สั่งซื้อ</h1>
+
+      <!-- มือถือเรียง: สรุปสินค้า → ฟอร์ม → ขั้นตอน / จอกว้าง: ซ้าย = สรุป + ขั้นตอน, ขวา = ฟอร์ม -->
+      <div class="mt-8 grid gap-8 lg:grid-cols-[1fr_1.2fr] lg:gap-x-12 lg:gap-y-8">
+        <!-- สรุปสินค้า -->
+        <div class="flex flex-col gap-6 lg:col-start-1 lg:row-start-1">
+          <Card class="flex items-center gap-4">
+            <img
+              src={product.coverUrl}
+              alt=""
+              width="160"
+              height="120"
+              decoding="async"
+              class="aspect-[4/3] w-24 shrink-0 rounded-lg object-cover sm:w-28"
+            />
+            <div class="min-w-0 flex-1">
+              <p class="text-lg font-bold">{product.name}</p>
+              {product.tagline && <p class="mt-1 text-sm text-muted">{product.tagline}</p>}
+              <p class="mt-2 text-2xl font-bold text-accent">{formatBaht(product.priceBaht)}</p>
+            </div>
+          </Card>
+
+          <Alert variant="warning">
+            <span class="font-bold">ใช้กับ Google Sheets เท่านั้น ต้องมีบัญชี Google</span>
+          </Alert>
+        </div>
+
+        <!-- ฟอร์มสั่งซื้อ หรือข้อความปิดรับ -->
+        <div class="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {
+            open ? (
+              <Card glow>
+                <h2 class="text-xl font-bold">ข้อมูลผู้สั่งซื้อ</h2>
+                <p class="mt-1 text-muted">
+                  ยอดที่ต้องโอนจริงจะบวกเศษสตางค์เล็กน้อย (ไม่เกิน 99 สตางค์) เพื่อให้ร้านจับคู่เงินเข้ากับออร์เดอร์ได้
+                </p>
+                <SafeForm
+                  action="/api/orders"
+                  submitLabel="ไปหน้าชำระเงิน"
+                  turnstileAction="order"
+                  successTitle="สร้างออร์เดอร์แล้ว"
+                  id="order-form"
+                  class="mt-6"
+                >
+                  <input type="hidden" name="slug" value={product.slug} />
+                  <FormField
+                    label="ชื่อ"
+                    name="name"
+                    id="order-name"
+                    autocomplete="name"
+                    required
+                    maxlength={100}
+                  />
+                  <FormField
+                    label="อีเมล"
+                    name="email"
+                    id="order-email"
+                    type="email"
+                    inputmode="email"
+                    autocomplete="email"
+                    required
+                    maxlength={254}
+                    hint="ร้านส่งลิงก์ทำสำเนาไปที่อีเมลนี้ ควรเป็นอีเมลเดียวกับบัญชี Google ที่จะใช้เปิดไฟล์"
+                  />
+                  <div data-form-field class="flex flex-col gap-2">
+                    <label class="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        name="consent"
+                        id="order-consent"
+                        class="mt-1 size-5 shrink-0 accent-accent"
+                        required
+                      />
+                      <span>
+                        ฉันอ่านและยอมรับ
+                        <a href={policyHref.privacy} class="font-semibold text-accent underline underline-offset-4">
+                          นโยบายความเป็นส่วนตัว
+                        </a>
+                        และ
+                        <a href={policyHref.refund} class="font-semibold text-accent underline underline-offset-4">
+                          นโยบายการคืนเงิน
+                        </a>
+                      </span>
+                    </label>
+                  </div>
+                </SafeForm>
+              </Card>
+            ) : (
+              <Card>
+                <h2 class="text-xl font-bold">ปิดรับออร์เดอร์ชั่วคราว</h2>
+                <p class="mt-2 text-muted">
+                  {settings.shopOpen
+                    ? 'สินค้านี้ยังไม่เปิดขาย กลับมาดูใหม่เร็วๆ นี้'
+                    : 'ร้านปิดรับออร์เดอร์ชั่วคราว ดูรายละเอียดสินค้าได้ตามปกติ กลับมาสั่งซื้อได้ภายหลัง'}
+                </p>
+                <div class="mt-6 flex flex-wrap gap-3">
+                  <Button href={productHref(product)} variant="secondary">กลับไปหน้าสินค้า</Button>
+                  <Button href="/products" variant="ghost">ดูสินค้าทั้งหมด</Button>
+                </div>
+              </Card>
+            )
+          }
+        </div>
+
+        <!-- ขั้นตอนการซื้อ -->
+        <div class="lg:col-start-1 lg:row-start-2">
+          <StepList steps={steps} />
+        </div>
+      </div>
+    </Container>
+  </main>
+
+  <Footer />
+</BaseLayout>

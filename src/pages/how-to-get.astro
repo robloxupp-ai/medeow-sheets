@@ -1,0 +1,122 @@
+---
+/**
+ * หน้า "วิธีรับและเปิดใช้เทมเพลต" /how-to-get (ไฟล์นิ่ง)
+ * ข้อความตายตัว ไม่มีข้อมูลจากผู้ใช้ ช่องทางติดต่อยังเป็น TODO จนกว่าเจ้าของร้านจะตั้งค่า
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Alert from '../components/ui/Alert.astro';
+import Button from '../components/ui/Button.astro';
+import Card from '../components/ui/Card.astro';
+import Container from '../components/ui/Container.astro';
+import FAQ, { type FaqItem } from '../components/ui/FAQ.astro';
+import Footer from '../components/ui/Footer.astro';
+import Navbar from '../components/ui/Navbar.astro';
+import StepList from '../components/ui/StepList.astro';
+import { getContactEmail, youtube } from '../config/site';
+
+const contactEmail = getContactEmail();
+
+const steps = [
+  {
+    title: 'รออีเมลจากร้าน',
+    description:
+      'หลังร้านตรวจยอดเงินเข้าจริงในบัญชีแล้ว คุณจะได้อีเมลที่มีลิงก์ "ทำสำเนา" ไปที่อีเมลที่ใช้สั่งซื้อ',
+  },
+  {
+    title: 'กดลิงก์ขณะล็อกอินบัญชี Google',
+    description: 'เปิดลิงก์ในเบราว์เซอร์ที่ล็อกอินบัญชี Google ที่จะใช้งานไว้แล้ว (เช่น Chrome)',
+  },
+  {
+    title: 'กดปุ่ม "ทำสำเนา"',
+    description: 'Google จะสร้างไฟล์ของคุณเองไว้ใน Google Drive แก้ไขได้เต็มที่ ไม่กระทบไฟล์ต้นฉบับ',
+  },
+  {
+    title: 'เปิดแท็บ "วิธีใช้" ในไฟล์',
+    description: 'ทุกเทมเพลตมีแท็บ "วิธีใช้" อธิบายการกรอกข้อมูลและการปรับแต่ง อ่านก่อนเริ่มใช้',
+  },
+];
+
+const problems: FaqItem[] = [
+  {
+    question: 'ยังไม่ได้รับอีเมล',
+    answer:
+      'ลองดูในโฟลเดอร์สแปม (Spam) หรือโปรโมชัน (Promotions) ก่อน ถ้ายังไม่เจอ เช็กสถานะได้ที่หน้า "เช็กสถานะออร์เดอร์" ด้วยเลขออร์เดอร์และอีเมลที่ใช้สั่งซื้อ ถ้าสถานะยังเป็น "ได้รับสลิปแล้ว รอตรวจ" แปลว่าร้านยังตรวจไม่เสร็จ',
+  },
+  {
+    question: 'เปิดลิงก์ในแอปมือถือแล้วไม่มีปุ่ม "ทำสำเนา"',
+    answer:
+      'แอป Google Sheets หรือแอปอีเมลบางตัวไม่แสดงปุ่มนี้ ให้กดค้างที่ลิงก์แล้วเลือกเปิดในเบราว์เซอร์ (เช่น Chrome หรือ Safari) หรือเปิดลิงก์จากคอมพิวเตอร์แทน',
+  },
+  {
+    question: 'อยากใช้กับ Excel ได้ไหม',
+    answer:
+      'ไม่รองรับ เทมเพลตใช้สูตรและฟีเจอร์ที่มีเฉพาะใน Google Sheets ถ้าดาวน์โหลดเป็นไฟล์ Excel บางส่วนจะทำงานไม่ถูกต้อง',
+  },
+  {
+    question: 'ทำสำเนาแล้วหาไฟล์ไม่เจอ',
+    answer: 'เปิด Google Drive ของบัญชีที่ใช้ตอนกดทำสำเนา ไฟล์จะอยู่ใน "ไดรฟ์ของฉัน" ชื่อขึ้นต้นว่า "สำเนาของ"',
+  },
+];
+---
+
+<BaseLayout
+  title="วิธีรับและเปิดใช้เทมเพลต | Medeow Sheets"
+  description="วิธีรับลิงก์ทำสำเนาเทมเพลต Google Sheets หลังสั่งซื้อ และแก้ปัญหาที่พบบ่อย"
+>
+  <Navbar />
+
+  <main id="main">
+    <section class="section--glow relative py-10 sm:py-16">
+      <Container class="max-w-3xl">
+        <h1 class="text-title">วิธีรับและเปิดใช้เทมเพลต</h1>
+        <p class="mt-3 text-lg text-muted">ทำครั้งเดียว ใช้ได้ตลอด ไฟล์อยู่ใน Google Drive ของคุณเอง</p>
+
+        <Alert variant="warning" class="mt-6">
+          <span class="font-bold">ใช้กับ Google Sheets เท่านั้น ต้องมีบัญชี Google</span>
+        </Alert>
+
+        <StepList steps={steps} class="mt-10" />
+      </Container>
+    </section>
+
+    <section class="border-t border-border bg-surface/50 py-10 sm:py-16" aria-labelledby="problems-title">
+      <Container class="max-w-3xl">
+        <h2 id="problems-title" class="text-title">ปัญหาที่พบบ่อย</h2>
+        <FAQ items={problems} class="mt-6" />
+        <div class="mt-8">
+          <Button href="/order-status" variant="secondary">เช็กสถานะออร์เดอร์</Button>
+        </div>
+      </Container>
+    </section>
+
+    <section class="py-10 sm:py-16" aria-labelledby="contact-title">
+      <Container class="max-w-3xl">
+        <h2 id="contact-title" class="text-title">ติดต่อร้าน</h2>
+        <Card class="mt-6">
+          <p>แจ้งเลขออร์เดอร์ (เช่น MS-7K3Q9) ทุกครั้งที่ติดต่อ ร้านจะตรวจสอบได้เร็วขึ้น</p>
+          <ul class="mt-4 grid gap-2">
+            <li>
+              อีเมล:{' '}
+              {contactEmail ? (
+                <a href={`mailto:${contactEmail}`} class="font-semibold text-accent underline underline-offset-4">
+                  {contactEmail}
+                </a>
+              ) : (
+                <span class="font-semibold text-accent">TODO: ใส่อีเมลติดต่อ (PUBLIC_CONTACT_EMAIL)</span>
+              )}
+            </li>
+            <li>
+              YouTube:{' '}
+              <a href={youtube.href} class="font-semibold text-accent underline underline-offset-4" rel="noopener">
+                {youtube.handle}
+              </a>
+            </li>
+            <li class="font-semibold text-accent">TODO: ช่องทางติดต่ออื่น (เช่น LINE OA) ถ้ามี</li>
+          </ul>
+        </Card>
+      </Container>
+    </section>
+  </main>
+
+  <Footer />
+</BaseLayout>

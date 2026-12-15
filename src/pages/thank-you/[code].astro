@@ -1,0 +1,97 @@
+---
+/**
+ * หน้าขอบคุณ /thank-you/<code>?t=<โทเคน> หลังแนบสลิป (ทำงานฝั่งเซิร์ฟเวอร์ ห้ามแคช ห้ามส่ง Referer)
+ * ต้องมีโทเคนลับเหมือนหน้าชำระเงิน ไม่งั้นตอบ 404
+ * บอกเลขออร์เดอร์ เวลาที่จะได้ไฟล์ (settings.delivery_promise) และสิ่งที่ลูกค้าควรทำต่อ
+ * ห้ามแสดงลิงก์ทำสำเนาในหน้านี้ (ส่งทางอีเมลหลังร้านตรวจยอดเงินแล้วเท่านั้น)
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Alert from '../../components/ui/Alert.astro';
+import Button from '../../components/ui/Button.astro';
+import Card from '../../components/ui/Card.astro';
+import Container from '../../components/ui/Container.astro';
+import Footer from '../../components/ui/Footer.astro';
+import Navbar from '../../components/ui/Navbar.astro';
+import { NO_STORE_CACHE_CONTROL } from '../../lib/cache';
+import { createSupabaseOrderRepository } from '../../lib/orders/repository.server';
+import { openCustomerOrder } from '../../lib/orders/service';
+import { describeStatus, formatSatangExact } from '../../lib/orders/format';
+import { loadShopData } from '../../lib/products';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL);
+
+const token = Astro.url.searchParams.get('t');
+const loaded = await loadShopData('thank-you', async () => ({
+  opened: await openCustomerOrder(createSupabaseOrderRepository(), Astro.params.code, token),
+}));
+if (loaded === null) return Astro.rewrite('/maintenance');
+const { opened } = loaded;
+if (!opened) return new Response(null, { status: 404 });
+
+const { order, settings, effectiveStatus } = opened;
+const status = describeStatus(effectiveStatus, order.rejectReason);
+const delivery = settings.deliveryPromise;
+const payHref = `/checkout/pay/${order.code}?t=${encodeURIComponent(token ?? '')}`;
+const stillAwaiting = effectiveStatus === 'awaiting_payment';
+---
+
+<BaseLayout title={`ขอบคุณที่สั่งซื้อ ${order.code} | Medeow Sheets`} description="ขอบคุณที่สั่งซื้อ" noindex>
+  <Navbar />
+
+  <main id="main" class="section--glow relative py-10 sm:py-16">
+    <Container class="max-w-2xl">
+      <p class="font-semibold text-accent">ขอบคุณที่สั่งซื้อ</p>
+      <h1 class="text-title mt-2">
+        {stillAwaiting ? 'ยังไม่ได้แนบสลิป' : 'ได้รับสลิปแล้ว'}
+      </h1>
+
+      <Card glow class="mt-8">
+        <p class="text-muted">เลขออร์เดอร์</p>
+        <p class="mt-1 text-4xl font-bold tracking-wider sm:text-5xl" data-order-code>{order.code}</p>
+        <p class="mt-3 font-semibold">กรุณาจดหรือแคปหน้าจอเลขออร์เดอร์นี้ไว้ ใช้เช็กสถานะและติดต่อร้าน</p>
+        <dl class="mt-6 grid gap-3 border-t border-border pt-5">
+          <div class="flex flex-wrap justify-between gap-x-4">
+            <dt class="text-muted">สินค้า</dt>
+            <dd class="font-semibold">{order.productName}</dd>
+          </div>
+          <div class="flex flex-wrap justify-between gap-x-4">
+            <dt class="text-muted">ยอด</dt>
+            <dd class="font-semibold">{formatSatangExact(order.amountSatang)}</dd>
+          </div>
+          <div class="flex flex-wrap justify-between gap-x-4">
+            <dt class="text-muted">สถานะ</dt>
+            <dd class="font-semibold">{status.label}</dd>
+          </div>
+        </dl>
+      </Card>
+
+      {
+        stillAwaiting ? (
+          <Alert variant="warning" class="mt-6" title="ยังไม่ได้แนบสลิป">
+            กลับไปโอนและแนบสลิปที่{' '}
+            <a href={payHref} class="font-semibold underline underline-offset-4">
+              หน้าชำระเงิน
+            </a>
+          </Alert>
+        ) : (
+          <div class="mt-8 grid gap-4 text-lg">
+            <p>
+              ร้านจะตรวจยอดเงินเข้าจริงในบัญชี แล้วส่งลิงก์ "ทำสำเนา" ไปที่อีเมลของคุณ
+              {delivery ? <span class="font-bold"> ภายใน {delivery}</span> : null}
+            </p>
+            <p>ถ้าไม่เห็นอีเมลจากร้าน ลองดูในโฟลเดอร์สแปม (Spam) หรือโปรโมชัน (Promotions)</p>
+          </div>
+        )
+      }
+
+      <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+        <Button href={`/order-status?code=${order.code}`} size="lg">เช็กสถานะออร์เดอร์</Button>
+        <Button href="/how-to-get" size="lg" variant="secondary">วิธีรับและเปิดใช้เทมเพลต</Button>
+      </div>
+    </Container>
+  </main>
+
+  <Footer />
+</BaseLayout>

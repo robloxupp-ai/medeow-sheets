@@ -1,0 +1,304 @@
+---
+/**
+ * หน้าชำระเงิน /checkout/pay/<code>?t=<โทเคน> (ทำงานฝั่งเซิร์ฟเวอร์ ห้ามแคช ห้ามส่ง Referer)
+ *
+ * - ต้องมีโทเคนลับที่ตรงกับออร์เดอร์ ไม่งั้นตอบ 404 (เดารหัสออร์เดอร์อย่างเดียวเปิดไม่ได้)
+ * - ยอดเงินตัวใหญ่ + QR พร้อมเพย์แบบมียอด สร้างฝั่งเซิร์ฟเวอร์จาก PROMPTPAY_ID และยอดในฐานข้อมูล
+ * - ปุ่ม "บันทึกรูป QR" สำหรับคนเปิดเว็บบนมือถือ (ต้องเซฟรูปไปสแกนในแอปธนาคาร)
+ * - ฟอร์มแนบสลิป (รูป) + วันเวลาที่โอน ส่งไป /api/orders/<code>/slip
+ */
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import SafeForm from '../../../components/SafeForm.astro';
+import Alert from '../../../components/ui/Alert.astro';
+import Button from '../../../components/ui/Button.astro';
+import Card from '../../../components/ui/Card.astro';
+import Container from '../../../components/ui/Container.astro';
+import FormField from '../../../components/ui/FormField.astro';
+import Footer from '../../../components/ui/Footer.astro';
+import Logo from '../../../components/ui/Logo.astro';
+import StepList from '../../../components/ui/StepList.astro';
+import { NO_STORE_CACHE_CONTROL } from '../../../lib/cache';
+import { createSupabaseOrderRepository } from '../../../lib/orders/repository.server';
+import { openCustomerOrder } from '../../../lib/orders/service';
+import { describeStatus, formatSatangExact, formatThaiDateTime } from '../../../lib/orders/format';
+import { promptPayQrDataUrl } from '../../../lib/orders/promptpay.server';
+import { loadShopData } from '../../../lib/products';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL);
+
+const token = Astro.url.searchParams.get('t');
+// ฐานข้อมูลพัง → หน้าปิดปรับปรุง / ไม่พบออร์เดอร์หรือโทเคนผิด → 404 (ไม่บอกว่าผิดเพราะอะไร)
+const loaded = await loadShopData('checkout-pay', async () => ({
+  opened: await openCustomerOrder(createSupabaseOrderRepository(), Astro.params.code, token),
+}));
+if (loaded === null) return Astro.rewrite('/maintenance');
+const { opened } = loaded;
+if (!opened) return new Response(null, { status: 404 });
+
+const { order, effectiveStatus, canUploadSlip, slipUploadsLeft, expiresAt } = opened;
+const amountText = formatSatangExact(order.amountSatang);
+const awaiting = effectiveStatus === 'awaiting_payment';
+const slipReceived = effectiveStatus === 'slip_uploaded';
+const statusView = describeStatus(effectiveStatus, order.rejectReason);
+
+let qrDataUrl: string | null = null;
+if (awaiting) {
+  try {
+    qrDataUrl = promptPayQrDataUrl(order.amountSatang);
+  } catch (error) {
+    console.error('[checkout-pay] qr:', error instanceof Error ? error.message : error);
+  }
+}
+
+const thankYouHref = `/thank-you/${order.code}?t=${encodeURIComponent(token ?? '')}`;
+const nowLocal = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Bangkok',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+  .format(new Date())
+  .replace(' ', 'T');
+
+const steps = [
+  { title: 'บันทึกรูป QR', description: 'กดปุ่ม "บันทึกรูป QR" (หรือถ้าเปิดบนคอม ใช้มือถือสแกนจากหน้าจอได้เลย)' },
+  {
+    title: 'สแกนจ่ายในแอปธนาคาร',
+    description: 'เลือกสแกนจากรูปในเครื่อง ตรวจว่ายอดตรงทุกสตางค์ แล้วกดโอน',
+  },
+  { title: 'แนบสลิปด้านล่าง', description: 'แนบรูปสลิปและวันเวลาที่โอน แล้วกดส่ง' },
+];
+---
+
+<BaseLayout title={`ชำระเงิน ${order.code} | Medeow Sheets`} description="ชำระเงินด้วย QR พร้อมเพย์" noindex>
+  <header class="border-b border-border">
+    <Container class="flex h-16 items-center">
+      <Logo />
+    </Container>
+  </header>
+
+  <main id="main" class="section--glow relative py-8 sm:py-12">
+    <Container class="max-w-3xl">
+      <p class="text-muted">ออร์เดอร์ <span class="font-bold text-text">{order.code}</span> · {order.productName}</p>
+      <h1 class="text-title mt-2">{awaiting || slipReceived ? 'ชำระเงิน' : 'สถานะออร์เดอร์'}</h1>
+
+      {
+        awaiting || slipReceived ? (
+          <div class="mt-8 flex flex-col gap-8">
+            {slipReceived && (
+              <Alert variant="success" title="ได้รับสลิปแล้ว รอร้านตรวจยอดเงิน">
+                ไม่ต้องทำอะไรเพิ่ม ถ้าแนบสลิปผิด ส่งใหม่ได้อีก {slipUploadsLeft} ครั้งด้านล่าง ·{' '}
+                <a href={thankYouHref} class="font-semibold underline underline-offset-4">
+                  ดูหน้ายืนยันออร์เดอร์
+                </a>
+              </Alert>
+            )}
+
+            <!-- ยอดเงิน + QR -->
+            <Card glow class="text-center">
+              <p class="text-lg font-semibold text-muted">ยอดที่ต้องโอน</p>
+              <p class="pay-amount mt-1 font-bold text-accent" data-amount>
+                {amountText}
+              </p>
+              <p class="mx-auto mt-3 inline-flex rounded-full border border-accent/60 bg-accent/10 px-4 py-1.5 text-lg font-bold">
+                โอนให้ตรงทุกสตางค์
+              </p>
+              <p class="mt-3 text-muted">
+                เศษสตางค์ทำให้ร้านรู้ว่าเงินก้อนนี้เป็นของออร์เดอร์คุณ ถ้ายอดไม่ตรง ร้านอาจตรวจไม่เจอ
+              </p>
+
+              {awaiting && (
+                <div class="mt-6 flex flex-col items-center gap-4">
+                  {qrDataUrl ? (
+                    <>
+                      <img
+                        src={qrDataUrl}
+                        alt={`QR พร้อมเพย์ ยอด ${amountText} ออร์เดอร์ ${order.code}`}
+                        width="280"
+                        height="280"
+                        class="w-64 max-w-full rounded-xl bg-white sm:w-72"
+                        data-qr
+                        data-filename={`medeow-${order.code}.png`}
+                        data-caption={`${amountText}  ·  ${order.code}`}
+                      />
+                      <Button size="lg" class="w-full sm:w-auto" data-qr-save>
+                        บันทึกรูป QR
+                      </Button>
+                      <p class="text-sm text-muted" data-qr-hint>
+                        ถ้าปุ่มไม่ทำงาน กดค้างที่รูป QR แล้วเลือก "บันทึกรูปภาพ"
+                      </p>
+                    </>
+                  ) : (
+                    <Alert variant="warning" title="TODO: ยังไม่ได้ตั้งเลขพร้อมเพย์" class="text-left">
+                      ร้านยังไม่ได้ตั้งค่า PROMPTPAY_ID จึงยังสร้าง QR ไม่ได้ กรุณาติดต่อร้านก่อนโอน
+                    </Alert>
+                  )}
+                  <p class="font-semibold">กรุณาโอนภายใน {formatThaiDateTime(expiresAt)}</p>
+                  <p class="text-sm text-muted">เลยเวลานี้ออร์เดอร์จะถูกยกเลิกอัตโนมัติ</p>
+                </div>
+              )}
+            </Card>
+
+            {awaiting && (
+              <section aria-labelledby="pay-steps-title">
+                <h2 id="pay-steps-title" class="text-xl font-bold">วิธีจ่าย</h2>
+                <StepList steps={steps} class="mt-5" />
+              </section>
+            )}
+
+            <!-- แนบสลิป -->
+            {canUploadSlip ? (
+              <Card>
+                <h2 class="text-xl font-bold">{slipReceived ? 'ส่งสลิปใหม่' : 'แนบสลิป'}</h2>
+                <p class="mt-1 text-muted">
+                  รูป JPG, PNG หรือ WebP ไม่เกิน 5 MB · แนบได้อีก {slipUploadsLeft} ครั้ง
+                </p>
+                <SafeForm
+                  action={`/api/orders/${order.code}/slip`}
+                  enctype="multipart/form-data"
+                  submitLabel="ส่งสลิป"
+                  turnstileAction="slip"
+                  successTitle="ได้รับสลิปแล้ว"
+                  id="slip-form"
+                  class="mt-6"
+                >
+                  <input type="hidden" name="token" value={token ?? ''} />
+                  <FormField
+                    label="รูปสลิป"
+                    name="slip"
+                    id="slip-file"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    required
+                  />
+                  <FormField
+                    label="วันเวลาที่โอน"
+                    name="transfer_at"
+                    id="slip-transfer-at"
+                    type="datetime-local"
+                    max={nowLocal}
+                    required
+                    hint="ดูวันเวลาได้ในสลิป (เวลาประเทศไทย)"
+                  />
+                </SafeForm>
+              </Card>
+            ) : (
+              <Alert variant="info" title="แนบสลิปครบจำนวนแล้ว">
+                ถ้าต้องการแก้ไขสลิป กรุณาติดต่อร้านพร้อมเลขออร์เดอร์ {order.code}
+              </Alert>
+            )}
+
+            <Alert variant="info">
+              <span class="font-bold">ร้านจะตรวจยอดเงินเข้าจริงก่อนส่งไฟล์ทุกครั้ง</span>
+            </Alert>
+          </div>
+        ) : (
+          <Card class="mt-8">
+            <p class="text-lg">
+              สถานะ: <span class="font-bold">{statusView.label}</span>
+            </p>
+            <p class="mt-2 text-muted">{statusView.detail}</p>
+            <div class="mt-6 flex flex-wrap gap-3">
+              {effectiveStatus === 'cancelled' && <Button href="/products">สั่งซื้อใหม่</Button>}
+              <Button href="/order-status" variant="secondary">
+                เช็กสถานะออร์เดอร์
+              </Button>
+              <Button href="/how-to-get" variant="ghost">
+                วิธีรับและเปิดใช้เทมเพลต
+              </Button>
+            </div>
+          </Card>
+        )
+      }
+    </Container>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<script>
+  /**
+   * แปลงรูป QR (SVG) เป็น PNG พร้อมยอดเงินด้านล่าง แล้ว
+   * - เปลี่ยนรูปบนหน้าเป็น PNG (กดค้างบนมือถือแล้ว "บันทึกรูปภาพ" ได้)
+   * - ปุ่มบันทึก: มือถือที่แชร์ไฟล์ได้ → เปิดหน้าแชร์ (เลือกบันทึกรูป) / ที่เหลือ → ดาวน์โหลดไฟล์
+   * ใช้ data: URL เท่านั้น (CSP img-src อนุญาต data: แต่ไม่อนุญาต blob:)
+   */
+  const img = document.querySelector<HTMLImageElement>('img[data-qr]');
+  const button = document.querySelector<HTMLButtonElement>('[data-qr-save]');
+
+  async function buildPng(source: HTMLImageElement): Promise<string | null> {
+    if (!source.complete) await new Promise((resolve) => source.addEventListener('load', resolve, { once: true }));
+    const size = 720;
+    const captionHeight = 110;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size + captionHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(source, 0, 0, size, size);
+    await document.fonts?.ready;
+    ctx.fillStyle = '#000000';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 44px "IBM Plex Sans Thai", system-ui, sans-serif';
+    ctx.fillText(source.dataset.caption ?? '', size / 2, size + captionHeight / 2 - 10);
+    return canvas.toDataURL('image/png');
+  }
+
+  function dataUrlToFile(dataUrl: string, name: string): File {
+    const [, base64 = ''] = dataUrl.split(',');
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return new File([bytes], name, { type: 'image/png' });
+  }
+
+  if (img && button) {
+    let pngPromise: Promise<string | null> | null = null;
+    const getPng = () => (pngPromise ??= buildPng(img).catch(() => null));
+
+    getPng().then((png) => {
+      if (png) img.src = png;
+    });
+
+    button.addEventListener('click', async () => {
+      const png = await getPng();
+      const filename = img.dataset.filename ?? 'medeow-qr.png';
+      if (!png) return;
+      const file = dataUrlToFile(png, filename);
+      const isTouch = window.matchMedia('(pointer: coarse)').matches;
+      if (isTouch && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: 'QR พร้อมเพย์' });
+          return;
+        } catch (error) {
+          // ผู้ใช้กดยกเลิกหน้าแชร์ = จบ ไม่ต้องดาวน์โหลดซ้ำ
+          if (error instanceof DOMException && error.name === 'AbortError') return;
+        }
+      }
+      const link = document.createElement('a');
+      link.href = png;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    });
+  }
+</script>
+
+<style>
+  .pay-amount {
+    font-size: clamp(3rem, 14vw, 4.75rem);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+</style>

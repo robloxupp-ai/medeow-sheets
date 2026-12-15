@@ -25,15 +25,22 @@ export const primaryCta: NavLink = { label: 'ดูเทมเพลต', href:
 
 /** ลิงก์ช่วยเหลือท้ายเว็บ */
 export const helpLinks: NavLink[] = [
-  { label: 'วิธีรับไฟล์', href: '/how-to-get-files' },
+  { label: 'วิธีรับไฟล์', href: '/how-to-get' },
   { label: 'เช็กสถานะออร์เดอร์', href: '/order-status' },
 ];
 
+/** หน้านโยบาย (สร้างในงานที่ 16) ใช้ทั้งท้ายเว็บและช่องยินยอมในหน้าสั่งซื้อ */
+export const policyHref = {
+  privacy: '/policy/privacy',
+  terms: '/policy/terms',
+  refund: '/policy/refund',
+} as const;
+
 /** ลิงก์นโยบายท้ายเว็บ */
 export const policyLinks: NavLink[] = [
-  { label: 'นโยบายความเป็นส่วนตัว', href: '/privacy' },
-  { label: 'เงื่อนไขการใช้งาน', href: '/terms' },
-  { label: 'นโยบายการคืนเงิน', href: '/refund-policy' },
+  { label: 'นโยบายความเป็นส่วนตัว', href: policyHref.privacy },
+  { label: 'เงื่อนไขการใช้งาน', href: policyHref.terms },
+  { label: 'นโยบายการคืนเงิน', href: policyHref.refund },
 ];
 
 /** ช่อง YouTube ของร้าน (ข้อมูลสาธารณะ) */
@@ -66,7 +73,7 @@ export function productHref(product: { slug: string }): string {
   return `/products/${product.slug}`;
 }
 
-/** ลิงก์ไปหน้าสั่งซื้อของสินค้า (หน้า checkout ทำในงานที่ 9) */
+/** ลิงก์ไปหน้าสั่งซื้อของสินค้า */
 export function checkoutHref(product: { slug: string }): string {
   return `/checkout/${product.slug}`;
 }

@@ -2,7 +2,9 @@ import { defineMiddleware } from 'astro:middleware';
 import {
   getBaseSecurityHeaders,
   isPrivateRoute,
+  isSecretUrlRoute,
   PRIVATE_ROUTE_HEADERS,
+  SECRET_URL_HEADERS,
 } from './lib/security-headers';
 
 /**
@@ -23,6 +25,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // ตอน npm run dev, Vite ใช้สคริปต์และสไตล์แบบ inline จึงไม่ใส่ CSP (ของจริงตอน build มีครบ)
   if (import.meta.env.DEV) delete headers['Content-Security-Policy'];
   if (isPrivateRoute(context.url.pathname)) Object.assign(headers, PRIVATE_ROUTE_HEADERS);
+  if (isSecretUrlRoute(context.url.pathname)) Object.assign(headers, SECRET_URL_HEADERS);
 
   return withHeaders(response, headers);
 });

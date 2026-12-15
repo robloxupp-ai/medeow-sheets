@@ -1,5 +1,6 @@
-import { bindings, defineConfig } from 'cf/config';
-import * as entrypoint from '@astrojs/cloudflare/entrypoints/server' with { type: 'cf-worker' };
+import { bindings, defineConfig, triggers } from 'cf/config';
+// จุดเริ่มของเราเอง: ส่งคำขอเว็บให้ Astro + มี scheduled() สำหรับ Cron (ดู src/worker.ts)
+import * as entrypoint from './src/worker.ts' with { type: 'cf-worker' };
 
 export default defineConfig({
 	worker: {
@@ -15,6 +16,8 @@ export default defineConfig({
 			// ชุดป้องกันฟอร์ม (src/lib/security/) ต้องใส่ทั้งสองค่าใน Cloudflare ก่อน push ไม่งั้น deploy ล้ม
 			TURNSTILE_SECRET_KEY: bindings.secret(),
 			IP_HASH_SALT: bindings.secret(),
+			// เลขพร้อมเพย์ที่ใช้สร้าง QR (src/lib/orders/promptpay.server.ts) ต้องใส่ใน Cloudflare ก่อน push
+			PROMPTPAY_ID: bindings.secret(),
 
 			// จำกัดจำนวนครั้งต่อ IP (period ได้แค่ 10 หรือ 60 วินาที นับแยกตามจุดให้บริการ = ค่าประมาณ)
 			// namespace คือเลขที่เราตั้งเอง ห้ามซ้ำกันในบัญชี Cloudflare (ซ้ำ = ใช้ตัวนับร่วมกัน)
@@ -23,6 +26,8 @@ export default defineConfig({
 			LOOKUP_LIMITER: bindings.rateLimit({ namespace: '1002', simple: { limit: 10, period: 60 } }),
 			ADMIN_LIMITER: bindings.rateLimit({ namespace: '1003', simple: { limit: 30, period: 60 } }),
 		},
+		// ทุกต้นชั่วโมง (เวลา UTC): ยกเลิกออร์เดอร์รอโอนที่เกิน order_expiry_hours (src/worker.ts)
+		triggers: [triggers.scheduled({ schedule: '0 * * * *' })],
 		observability: {
 			enabled: true,
 		},

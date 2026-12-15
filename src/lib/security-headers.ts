@@ -70,12 +70,29 @@ export const PRIVATE_ROUTE_HEADERS: Readonly<Record<string, string>> = {
   'X-Robots-Tag': 'noindex',
 };
 
-export const PRIVATE_ROUTE_PREFIXES = ['/admin', '/api'] as const;
+/**
+ * หน้าที่ห้ามแคช/ห้ามขึ้น Google: หลังบ้าน, API, หน้าสั่งซื้อ/ชำระเงิน และหน้าขอบคุณ
+ * (หน้าชำระเงินและหน้าขอบคุณมีข้อมูลเฉพาะคนและโทเคนลับใน URL)
+ */
+export const PRIVATE_ROUTE_PREFIXES = ['/admin', '/api', '/checkout', '/thank-you'] as const;
+
+function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
 
 export function isPrivateRoute(pathname: string): boolean {
-  return PRIVATE_ROUTE_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+  return matchesPrefix(pathname, PRIVATE_ROUTE_PREFIXES);
+}
+
+/** หน้าที่มีโทเคนลับใน URL (?t=...) ห้ามส่ง URL นี้ไปกับลิงก์หรือคำขอใดๆ ผ่าน Referer */
+export const SECRET_URL_ROUTE_PREFIXES = ['/checkout/pay', '/thank-you'] as const;
+
+export const SECRET_URL_HEADERS: Readonly<Record<string, string>> = {
+  'Referrer-Policy': 'no-referrer',
+};
+
+export function isSecretUrlRoute(pathname: string): boolean {
+  return matchesPrefix(pathname, SECRET_URL_ROUTE_PREFIXES);
 }
 
 /** เนื้อหาไฟล์ _headers ของ Cloudflare (ใช้กับไฟล์นิ่งเท่านั้น) */

@@ -1,0 +1,88 @@
+---
+/**
+ * หน้าเช็กสถานะออร์เดอร์ /order-status (ไฟล์นิ่ง)
+ * ฟอร์มเลขออร์เดอร์ + อีเมล ส่งไป /api/order-status (LOOKUP_LIMITER + Turnstile + zod)
+ * ผลลัพธ์แสดงด้วย textContent ใน SafeForm ไม่มีลิงก์ทำสำเนาในหน้านี้เด็ดขาด
+ * ?code=MS-XXXXX ในที่อยู่ = กรอกเลขออร์เดอร์ให้ล่วงหน้า (เลขออร์เดอร์ไม่ใช่ความลับ)
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SafeForm from '../components/SafeForm.astro';
+import Card from '../components/ui/Card.astro';
+import Container from '../components/ui/Container.astro';
+import FormField from '../components/ui/FormField.astro';
+import Footer from '../components/ui/Footer.astro';
+import Navbar from '../components/ui/Navbar.astro';
+---
+
+<BaseLayout
+  title="เช็กสถานะออร์เดอร์ | Medeow Sheets"
+  description="เช็กสถานะออร์เดอร์เทมเพลต Google Sheets ด้วยเลขออร์เดอร์และอีเมลที่ใช้สั่งซื้อ"
+>
+  <Navbar />
+
+  <main id="main" class="section--glow relative py-10 sm:py-16">
+    <Container class="max-w-2xl">
+      <h1 class="text-title">เช็กสถานะออร์เดอร์</h1>
+      <p class="mt-3 text-lg text-muted">
+        กรอกเลขออร์เดอร์ (เช่น MS-7K3Q9) และอีเมลที่ใช้สั่งซื้อ
+      </p>
+
+      <Card class="mt-8">
+        <SafeForm
+          action="/api/order-status"
+          submitLabel="เช็กสถานะ"
+          turnstileAction="lookup"
+          successTitle="พบออร์เดอร์"
+          resetOnSuccess={false}
+          id="status-form"
+        >
+          <FormField
+            label="เลขออร์เดอร์"
+            name="code"
+            id="status-code"
+            required
+            maxlength={12}
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            placeholder="MS-XXXXX"
+          />
+          <FormField
+            label="อีเมลที่ใช้สั่งซื้อ"
+            name="email"
+            id="status-email"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            required
+            maxlength={254}
+          />
+        </SafeForm>
+      </Card>
+
+      <div class="mt-8 grid gap-3 text-muted">
+        <p>หาเลขออร์เดอร์ไม่เจอ? ดูในหน้ายืนยันหลังแนบสลิป หรือรูป QR ที่บันทึกไว้ (มีเลขออร์เดอร์ใต้ยอดเงิน)</p>
+        <p>
+          ได้ลิงก์แล้วแต่เปิดไม่เป็น? ดู
+          <a href="/how-to-get" class="font-semibold text-accent underline underline-offset-4">วิธีรับและเปิดใช้เทมเพลต</a>
+        </p>
+      </div>
+    </Container>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<script>
+  // กรอกเลขออร์เดอร์จาก ?code= ให้ (ตรวจรูปแบบก่อน ไม่ใส่ค่าแปลกๆ ลงช่อง)
+  const code = new URLSearchParams(window.location.search).get('code')?.trim().toUpperCase() ?? '';
+  const input = document.querySelector<HTMLInputElement>('#status-code');
+  if (input && !input.value && /^MS-[2-9A-HJKMNP-TV-Z]{5}$/.test(code)) input.value = code;
+</script>
+
+<style>
+  /* ผลการเช็กมีหลายบรรทัด (เลขออร์เดอร์ / สถานะ / คำอธิบาย) */
+  #status-form :global([data-form-message]) {
+    white-space: pre-line;
+  }
+</style>
