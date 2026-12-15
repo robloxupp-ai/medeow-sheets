@@ -28,8 +28,12 @@ import {
 } from './turnstile';
 import { fieldErrorsOf, HONEYPOT_FIELD } from './validate';
 
-/** ขนาดคำขอสูงสุดค่าเริ่มต้น (ฟอร์มข้อความล้วน) ฟอร์มที่แนบไฟล์ให้ส่ง maxBodyBytes เอง */
-export const DEFAULT_MAX_BODY_BYTES = 32 * 1024;
+/**
+ * ขนาดคำขอสูงสุดค่าเริ่มต้น (ฟอร์มข้อความล้วน) ฟอร์มที่แนบไฟล์ให้ส่ง maxBodyBytes เอง
+ * 64 KB เผื่อภาษาไทย: ตัวอักษรไทย 1 ตัวส่งในฟอร์มเป็น %E0%B8%81 (9 ไบต์)
+ * ข้อความ 2,000 ตัวจึงใช้ ~18 KB ลูกค้าที่พิมพ์ยาวเกินเล็กน้อยจะได้ error รายช่อง ไม่ใช่ error รวม
+ */
+export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
 export const MESSAGES = {
   method: 'ส่งข้อมูลไม่สำเร็จ กรุณาส่งผ่านฟอร์มบนเว็บไซต์',
@@ -235,12 +239,12 @@ export async function guardForm<S extends z.ZodType>(
   const declared = Number(request.headers.get('Content-Length') ?? '0');
   if (Number.isFinite(declared) && declared > maxBodyBytes) {
     log('too large', `content-length ${declared}`);
-    return fail(formError(413, MESSAGES.tooLarge));
+    return fail(formError(400, MESSAGES.tooLarge));
   }
   const bytes = await readBodyLimited(request, maxBodyBytes);
   if (!bytes) {
     log('too large', 'stream');
-    return fail(formError(413, MESSAGES.tooLarge));
+    return fail(formError(400, MESSAGES.tooLarge));
   }
   const fields = await parseBody(bytes, request.headers.get('Content-Type') ?? '');
   if (!fields) {

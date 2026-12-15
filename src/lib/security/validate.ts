@@ -39,23 +39,31 @@ export function cleanMultiLine(value: string): string {
     .trim();
 }
 
-/** ค่าจากฟอร์มที่ไม่ใช่ข้อความ (เช่น ไฟล์) ให้เป็นค่าว่าง แล้ว schema จะแจ้ง error เอง */
-const asString = (value: unknown): unknown => (typeof value === 'string' ? value : value ?? '');
+/** ข้อความ error เมื่อส่งข้อมูลผิดชนิด (เช่น ตัวเลข/object/ไฟล์ แทนข้อความ) ไม่บอกรายละเอียดภายใน */
+export const WRONG_TYPE_MESSAGE = 'รูปแบบข้อมูลไม่ถูกต้อง';
+
+/**
+ * เตรียมค่าก่อนตรวจ: ข้อความ → ล้างด้วย clean, ไม่มีค่า → '' (ให้ min(1) แจ้ง "กรุณากรอก")
+ * ชนิดอื่น (ตัวเลข, object, array, ไฟล์) → ส่งต่อไปตามเดิม ให้ z.string() ปฏิเสธ
+ * ห้ามใช้ String(value) เพราะ object จะกลายเป็น "[object Object]" แล้วผ่านการตรวจ
+ */
+const prepareText = (clean: (value: string) => string) => (value: unknown): unknown =>
+  typeof value === 'string' ? clean(value) : value ?? '';
+
+const textType = () => z.string({ error: WRONG_TYPE_MESSAGE });
 
 /** ชื่อ: 1–100 ตัวอักษรหลังตัดช่องว่าง */
 export const nameSchema = z.preprocess(
-  (v) => cleanSingleLine(String(asString(v))),
-  z
-    .string()
+  prepareText(cleanSingleLine),
+  textType()
     .min(1, { error: 'กรุณากรอกชื่อ' })
     .max(100, { error: 'ชื่อยาวเกิน 100 ตัวอักษร' }),
 );
 
 /** อีเมล: รูปแบบถูกต้อง ไม่เกิน 254 ตัว แปลงเป็นตัวพิมพ์เล็ก */
 export const emailSchema = z.preprocess(
-  (v) => cleanSingleLine(String(asString(v))).replace(/\s+/g, '').toLowerCase(),
-  z
-    .string()
+  prepareText((v) => cleanSingleLine(v).replace(/\s+/g, '').toLowerCase()),
+  textType()
     .min(1, { error: 'กรุณากรอกอีเมล' })
     .max(254, { error: 'อีเมลยาวเกิน 254 ตัวอักษร' })
     .pipe(z.email({ error: 'รูปแบบอีเมลไม่ถูกต้อง เช่น name@example.com' })),
@@ -66,11 +74,11 @@ export const LONG_TEXT_MAX = 2000;
 /** ข้อความยาว (รายละเอียดงาน, หมายเหตุ) ไม่เกิน max ตัว (ค่าเริ่มต้น 2000) */
 export function longTextSchema(options: { max?: number; required?: boolean; label?: string } = {}) {
   const { max = LONG_TEXT_MAX, required = true, label = 'ข้อความ' } = options;
-  const base = z
-    .string()
-    .max(max, { error: `${label}ยาวเกิน ${max.toLocaleString('th-TH')} ตัวอักษร` });
+  const base = textType().max(max, {
+    error: `${label}ยาวเกิน ${max.toLocaleString('th-TH')} ตัวอักษร`,
+  });
   return z.preprocess(
-    (v) => cleanMultiLine(String(asString(v))),
+    prepareText(cleanMultiLine),
     required ? base.min(1, { error: `กรุณากรอก${label}` }) : base,
   );
 }
@@ -78,9 +86,9 @@ export function longTextSchema(options: { max?: number; required?: boolean; labe
 /** ข้อความสั้นทั่วไป (บรรทัดเดียว) เช่น เลขอ้างอิง หัวข้อ */
 export function shortTextSchema(options: { max?: number; required?: boolean; label?: string } = {}) {
   const { max = 200, required = true, label = 'ข้อมูล' } = options;
-  const base = z.string().max(max, { error: `${label}ยาวเกิน ${max} ตัวอักษร` });
+  const base = textType().max(max, { error: `${label}ยาวเกิน ${max} ตัวอักษร` });
   return z.preprocess(
-    (v) => cleanSingleLine(String(asString(v))),
+    prepareText(cleanSingleLine),
     required ? base.min(1, { error: `กรุณากรอก${label}` }) : base,
   );
 }
@@ -124,6 +132,10 @@ export function dateTimeSchema(options: { min?: Date; max?: Date; label?: string
   return z
     .unknown()
     .transform((v, ctx) => {
+      if (v !== undefined && v !== null && typeof v !== 'string') {
+        ctx.addIssue({ code: 'custom', message: WRONG_TYPE_MESSAGE });
+        return z.NEVER;
+      }
       const text = typeof v === 'string' ? cleanSingleLine(v) : '';
       if (!text) {
         ctx.addIssue({ code: 'custom', message: `กรุณาเลือก${label}` });

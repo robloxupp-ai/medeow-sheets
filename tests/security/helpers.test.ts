@@ -67,6 +67,17 @@ describe('validate', () => {
     expect(consentSchema.safeParse('off').success).toBe(false);
   });
 
+  it('ชนิดผิด (ตัวเลข, object, array, ไฟล์) ไม่ถูกแปลงเป็นข้อความแล้วผ่าน', () => {
+    for (const value of [123, { a: 1 }, ['a', 'b'], new Blob(['x']), true]) {
+      const n = nameSchema.safeParse(value);
+      expect(n.success).toBe(false);
+      if (!n.success) expect(n.error.issues[0].message).toBe('รูปแบบข้อมูลไม่ถูกต้อง');
+      expect(emailSchema.safeParse(value).success).toBe(false);
+      expect(longTextSchema({ required: false }).safeParse(value).success).toBe(false);
+      expect(dateTimeSchema().safeParse(value).success).toBe(false);
+    }
+  });
+
   it('ใช้ใน z.object ได้', () => {
     const schema = z.object({ name: nameSchema, email: emailSchema });
     expect(schema.parse({ name: ' A ', email: 'A@B.CO' })).toEqual({ name: 'A', email: 'a@b.co' });

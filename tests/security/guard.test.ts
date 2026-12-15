@@ -188,6 +188,10 @@ describe('guardForm', () => {
     if (result.ok) return;
     expect(result.response.status).toBe(429);
     expect(result.response.headers.get('Retry-After')).toBe('60');
+    // ข้อความไทยสุภาพ
+    const body = await bodyOf(result.response);
+    expect(body.ok).toBe(false);
+    expect(body.message).toBe('ส่งบ่อยเกินไป กรุณารอประมาณ 1 นาทีแล้วลองใหม่');
 
     // IP อื่นยังส่งได้
     const other = await guardForm(makeRequest(validFields, { ip: '198.51.100.9' }), schema, limiter, {
@@ -233,18 +237,123 @@ describe('guardForm', () => {
     expect(body.fieldErrors?.message).toContain('2,000');
   });
 
-  it('คำขอใหญ่เกินกำหนด → 413 ก่อนเรียก siteverify', async () => {
+  it('คำขอใหญ่เกินกำหนด (เกิน 64 KB) → 400 ก่อนเรียก siteverify', async () => {
     const fetchImpl = siteverifyOk();
     const result = await guardForm(
-      makeRequest({ ...validFields, message: 'x'.repeat(40 * 1024) }),
+      makeRequest({ ...validFields, message: 'x'.repeat(70 * 1024) }),
       schema,
       allowAll(),
       { config, fetchImpl },
     );
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.response.status).toBe(413);
+    expect(result.response.status).toBe(400);
+    expect((await bodyOf(result.response)).message).toBe(MESSAGES.tooLarge);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('ข้อความไทยยาว 2,001 ตัว (ไม่ถึงขนาดคำขอสูงสุด) ได้ error รายช่อง ไม่ใช่ error รวม', async () => {
+    const result = await guardForm(
+      makeRequest({ ...validFields, message: 'ก'.repeat(2001) }),
+      schema,
+      allowAll(),
+      { config, fetchImpl: siteverifyOk() },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.response.status).toBe(400);
+    expect((await bodyOf(result.response)).fieldErrors?.message).toContain('2,000');
+  });
+
+  it('ข้อมูลชนิดผิด (JSON ส่งตัวเลข/object/array แทนข้อความ) → 400', async () => {
+    const headers = new Headers({
+      'CF-Connecting-IP': '203.0.113.7',
+      Origin: SITE,
+      'Content-Type': 'application/json',
+    });
+    const request = new Request(`${SITE}/api/test`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: { toString: 'x' },
+        email: ['a@b.co', 'c@d.co'],
+        message: 12345,
+        consent: 'on',
+        'cf-turnstile-response': 'token-ok',
+      }),
+    });
+    const result = await guardForm(request, schema, allowAll(), { config, fetchImpl: siteverifyOk() });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.response.status).toBe(400);
+    const body = await bodyOf(result.response);
+    expect(body.fieldErrors).toEqual({
+      name: 'รูปแบบข้อมูลไม่ถูกต้อง',
+      email: 'รูปแบบข้อมูลไม่ถูกต้อง',
+      message: 'รูปแบบข้อมูลไม่ถูกต้อง',
+    });
+  });
+
+  it('ช่องเดียวกันส่งมาหลายค่าในฟอร์ม (name=a&name=b) → 400', async () => {
+    const body = new URLSearchParams(validFields);
+    body.append('name', 'ซ้ำ');
+    const request = new Request(`${SITE}/api/test`, {
+      method: 'POST',
+      headers: {
+        'CF-Connecting-IP': '203.0.113.7',
+        Origin: SITE,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body,
+    });
+    const result = await guardForm(request, schema, allowAll(), { config, fetchImpl: siteverifyOk() });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(400);
+  });
+
+  it('รูปแบบ body ที่ไม่รองรับ / JSON เสีย → 400', async () => {
+    for (const [type, raw] of [
+      ['text/plain', 'name=a'],
+      ['application/json', '{"name": '],
+      ['application/json', '[1,2,3]'],
+    ]) {
+      const request = new Request(`${SITE}/api/test`, {
+        method: 'POST',
+        headers: { 'CF-Connecting-IP': '203.0.113.7', Origin: SITE, 'Content-Type': type },
+        body: raw,
+      });
+      const result = await guardForm(request, schema, allowAll(), { config, fetchImpl: siteverifyOk() });
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.response.status).toBe(400);
+      expect((await bodyOf(result.response)).message).toBe(MESSAGES.badBody);
+    }
+  });
+
+  it('คำตอบ 400 ทุกแบบไม่บอกรายละเอียดภายใน (ชื่อตาราง, zod, stack, ชนิดข้อมูลภายใน)', async () => {
+    const cases = [
+      makeRequest({ ...validFields, name: 'ก'.repeat(101) }),
+      makeRequest({ ...validFields, email: 'bad' }),
+      makeRequest({ ...validFields, message: 'x'.repeat(70 * 1024) }),
+      makeRequest({ name: 'a', 'cf-turnstile-response': '' }),
+    ];
+    for (const request of cases) {
+      const result = await guardForm(request, schema, allowAll(), { config, fetchImpl: siteverifyOk() });
+      expect(result.ok).toBe(false);
+      if (result.ok) continue;
+      expect(result.response.status).toBe(400);
+      // ตรวจเฉพาะข้อความที่ลูกค้าเห็น (message + ข้อความใต้แต่ละช่อง) และไม่มี key อื่นหลุดมา
+      const body = await bodyOf(result.response);
+      expect(Object.keys(body).sort()).toEqual(
+        body.fieldErrors ? ['fieldErrors', 'message', 'ok'] : ['message', 'ok'],
+      );
+      for (const text of [body.message, ...Object.values(body.fieldErrors ?? {})]) {
+        expect(text).not.toMatch(
+          /zod|invalid_type|too_big|too_small|expected|received|stack|error|supabase|table|undefined|null|\[object/i,
+        );
+        expect(text).toMatch(/[฀-๿]/); // เป็นข้อความภาษาไทย
+      }
+    }
   });
 
   it('อีเมลผิดรูปแบบ → 400 พร้อม error ที่ช่อง email', async () => {
