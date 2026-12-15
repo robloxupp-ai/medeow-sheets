@@ -1,0 +1,256 @@
+---
+/**
+ * /admin/orders รายการออร์เดอร์
+ *
+ * - อ่านด้วย session ของแอดมิน (RLS) middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ * - ค่าเริ่มต้น: "รอตรวจสลิป" ขึ้นก่อน (รอนานสุดก่อน) แล้วตามด้วยที่เหลือ (ใหม่สุดก่อน)
+ * - กรองตามสถานะ ค้นด้วยเลขออร์เดอร์หรืออีเมล แบ่งหน้าละ 25 รายการ
+ * - จอแคบแสดงเป็นการ์ด จอกว้างแสดงเป็นตาราง
+ * - หน้านี้ไม่มีลิงก์ทำสำเนาเด็ดขาด
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/ui/Alert.astro';
+import Card from '../../../components/ui/Card.astro';
+import OrderStatusBadge from '../../../components/admin/OrderStatusBadge.astro';
+import { formatSatangExact, formatThaiDateTime } from '../../../lib/orders/format';
+import { parseOrdersListQuery, STATUS_FILTERS, type StatusFilter } from '../../../lib/admin/orders/schemas';
+import { ADMIN_STATUS_VIEW, ORDERS_PAGE_SIZE, pageCount } from '../../../lib/admin/orders/service';
+import { listOrders, type AdminOrderListItem } from '../../../lib/admin/orders/repository.server';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin || admin.stage !== 'full') return Astro.redirect('/admin/login', 303);
+
+const query = parseOrdersListQuery(Astro.url.searchParams);
+
+let items: AdminOrderListItem[] = [];
+let total = 0;
+let loadFailed = false;
+if (!query.searchInvalid) {
+  try {
+    ({ items, total } = await listOrders(admin.supabase, query));
+  } catch (error) {
+    console.error('[admin/orders] list failed:', error instanceof Error ? error.message : error);
+    loadFailed = true;
+  }
+}
+
+const pages = pageCount(total);
+const statusLabel = (filter: StatusFilter) => (filter === 'all' ? 'ทั้งหมด' : ADMIN_STATUS_VIEW[filter].label);
+
+/** ลิงก์ของหน้านี้ที่เปลี่ยนค่าบางอย่าง (เก็บตัวกรอง/คำค้นเดิมไว้) */
+function hrefWith(changes: { status?: StatusFilter; page?: number }): string {
+  const params = new URLSearchParams();
+  const status = changes.status ?? query.status;
+  const page = changes.page ?? (changes.status ? 1 : query.page);
+  if (status !== 'all') params.set('status', status);
+  if (query.q) params.set('q', query.q);
+  if (page > 1) params.set('page', String(page));
+  const text = params.toString();
+  return text ? `/admin/orders?${text}` : '/admin/orders';
+}
+
+const clearSearchHref = query.status === 'all' ? '/admin/orders' : `/admin/orders?status=${query.status}`;
+const firstIndex = (query.page - 1) * ORDERS_PAGE_SIZE + 1;
+---
+
+<AdminLayout title="ออร์เดอร์" menu current="/admin/orders">
+  <div class="flex flex-col gap-6">
+    <h1 class="text-title">ออร์เดอร์</h1>
+
+    <form method="get" action="/admin/orders" class="flex flex-col gap-3 sm:flex-row sm:items-end" role="search">
+      {query.status !== 'all' && <input type="hidden" name="status" value={query.status} />}
+      <div class="flex flex-1 flex-col gap-2">
+        <label for="order-search" class="font-semibold">ค้นหาด้วยเลขออร์เดอร์หรืออีเมล</label>
+        <input
+          id="order-search"
+          name="q"
+          type="search"
+          value={query.q}
+          maxlength={100}
+          autocomplete="off"
+          inputmode="email"
+          placeholder="เช่น MS-7K3Q9 หรือ name@gmail.com"
+          class="min-h-12 w-full rounded-xl border border-border bg-surface px-4 text-text placeholder:text-muted focus:border-accent focus:outline-none"
+        />
+      </div>
+      <div class="flex gap-2">
+        <button
+          type="submit"
+          class="min-h-12 rounded-full bg-accent px-6 font-bold text-on-accent transition hover:bg-accent-hover"
+        >
+          ค้นหา
+        </button>
+        {
+          query.q && (
+            <a
+              href={clearSearchHref}
+              class="inline-flex min-h-12 items-center rounded-full border border-border px-5 font-semibold text-muted hover:text-text"
+            >
+              ล้างคำค้น
+            </a>
+          )
+        }
+      </div>
+    </form>
+
+    <nav aria-label="กรองตามสถานะ" class="-mx-1 overflow-x-auto pb-1">
+      <ul class="flex gap-2 px-1">
+        {
+          STATUS_FILTERS.map((filter) => (
+            <li class="shrink-0">
+              <a
+                href={hrefWith({ status: filter })}
+                aria-current={filter === query.status ? 'true' : undefined}
+                class:list={[
+                  'inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition',
+                  filter === query.status
+                    ? 'border-accent bg-accent/15 text-text'
+                    : 'border-border text-muted hover:border-accent/60 hover:text-text',
+                ]}
+              >
+                {statusLabel(filter)}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+
+    {
+      query.searchInvalid && (
+        <Alert variant="warning" title="ค้นหาไม่ได้">
+          ค้นได้ด้วยเลขออร์เดอร์ (เช่น MS-7K3Q9) หรืออีเมลเท่านั้น
+        </Alert>
+      )
+    }
+    {
+      loadFailed && (
+        <Alert variant="danger" title="โหลดรายการไม่สำเร็จ">
+          ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง
+        </Alert>
+      )
+    }
+
+    {
+      !loadFailed && !query.searchInvalid && (
+        <p class="text-muted">
+          {total === 0
+            ? 'ไม่พบออร์เดอร์'
+            : `แสดง ${firstIndex}–${firstIndex + items.length - 1} จาก ${total} รายการ (${statusLabel(query.status)})`}
+          {query.status === 'all' && total > 0 && ' · รอตรวจสลิปขึ้นก่อน'}
+        </p>
+      )
+    }
+
+    {
+      items.length > 0 && (
+        <>
+          {/* จอแคบ: การ์ด */}
+          <ul class="flex flex-col gap-3 md:hidden">
+            {items.map((order) => (
+              <li>
+                <a
+                  href={`/admin/orders/${order.code}`}
+                  class:list={[
+                    'flex flex-col gap-2 rounded-card border bg-surface p-4 transition hover:border-accent/60',
+                    order.status === 'slip_uploaded' ? 'border-accent/60' : 'border-border',
+                  ]}
+                >
+                  <span class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-lg font-bold">{order.code}</span>
+                    <OrderStatusBadge status={order.status} />
+                  </span>
+                  <span class="font-semibold">{order.productName}</span>
+                  <span class="flex items-center justify-between gap-2">
+                    <span class="text-muted">{order.customerName}</span>
+                    <span class="font-mono text-lg font-bold text-accent">{formatSatangExact(order.amountSatang)}</span>
+                  </span>
+                  <span class="text-sm text-muted">{formatThaiDateTime(new Date(order.createdAt))}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+
+          {/* จอกว้าง: ตาราง */}
+          <div class="hidden overflow-x-auto rounded-card border border-border md:block">
+            <table class="w-full text-left">
+              <caption class="sr-only">รายการออร์เดอร์</caption>
+              <thead class="bg-surface-2 text-sm text-muted">
+                <tr>
+                  <th scope="col" class="px-4 py-3 font-semibold">เลขออร์เดอร์</th>
+                  <th scope="col" class="px-4 py-3 font-semibold">วันเวลา</th>
+                  <th scope="col" class="px-4 py-3 font-semibold">สินค้า</th>
+                  <th scope="col" class="px-4 py-3 text-right font-semibold">ยอด</th>
+                  <th scope="col" class="px-4 py-3 font-semibold">ชื่อลูกค้า</th>
+                  <th scope="col" class="px-4 py-3 font-semibold">สถานะ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((order) => (
+                  <tr class="border-t border-border hover:bg-surface">
+                    <td class="px-4 py-3">
+                      <a href={`/admin/orders/${order.code}`} class="font-mono font-bold text-accent underline-offset-4 hover:underline">
+                        {order.code}
+                      </a>
+                    </td>
+                    <td class="whitespace-nowrap px-4 py-3 text-sm text-muted">
+                      {formatThaiDateTime(new Date(order.createdAt))}
+                    </td>
+                    <td class="px-4 py-3">{order.productName}</td>
+                    <td class="whitespace-nowrap px-4 py-3 text-right font-mono font-bold">
+                      {formatSatangExact(order.amountSatang)}
+                    </td>
+                    <td class="px-4 py-3">{order.customerName}</td>
+                    <td class="px-4 py-3">
+                      <OrderStatusBadge status={order.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )
+    }
+
+    {
+      pages > 1 && (
+        <nav aria-label="เลือกหน้า" class="flex items-center justify-between gap-3">
+          {query.page > 1 ? (
+            <a
+              href={hrefWith({ page: query.page - 1 })}
+              class="inline-flex min-h-12 items-center rounded-full border border-border px-5 font-semibold hover:border-accent/60"
+            >
+              ← ก่อนหน้า
+            </a>
+          ) : (
+            <span />
+          )}
+          <span class="text-muted">
+            หน้า {query.page} / {pages}
+          </span>
+          {query.page < pages ? (
+            <a
+              href={hrefWith({ page: query.page + 1 })}
+              class="inline-flex min-h-12 items-center rounded-full border border-border px-5 font-semibold hover:border-accent/60"
+            >
+              ถัดไป →
+            </a>
+          ) : (
+            <span />
+          )}
+        </nav>
+      )
+    }
+
+    {
+      !loadFailed && total === 0 && !query.q && query.status === 'all' && (
+        <Card>
+          <p class="text-muted">ยังไม่มีออร์เดอร์ เมื่อลูกค้าสั่งซื้อ รายการจะแสดงที่นี่</p>
+        </Card>
+      )
+    }
+  </div>
+</AdminLayout>

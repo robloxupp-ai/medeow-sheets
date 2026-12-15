@@ -38,6 +38,15 @@ interface Props {
   turnstile?: boolean;
   /** ใส่ autocomplete="off" ที่ฟอร์ม (เช่น ฟอร์มรหัส 6 หลัก) */
   autocomplete?: 'on' | 'off';
+  /**
+   * ข้อความในกล่องยืนยันก่อนส่ง (ปุ่มหลังบ้านทุกปุ่ม) กด OK แล้วฟอร์มจะส่ง confirm=yes ไปด้วย
+   * เซิร์ฟเวอร์ต้องตรวจ confirm=yes ด้วย zod (ไม่มี = ไม่ได้กดยืนยัน)
+   */
+  confirmMessage?: string;
+  /** ชื่อช่องที่จะแสดงค่าที่กรอกต่อท้ายข้อความยืนยัน (เช่น bank_ref) */
+  confirmField?: string;
+  /** สไตล์ปุ่มส่ง: secondary = ปุ่มรอง (ปุ่มที่ไม่ใช่ปุ่มหลักของหน้า) */
+  submitVariant?: 'primary' | 'secondary';
   id?: string;
   class?: string;
 }
@@ -51,6 +60,9 @@ const {
   resetOnSuccess = true,
   turnstile = true,
   autocomplete,
+  confirmMessage,
+  confirmField,
+  submitVariant = 'primary',
   id = 'safe-form',
   class: className,
 } = Astro.props;
@@ -66,6 +78,8 @@ const {
   data-reset-on-success={resetOnSuccess ? 'true' : 'false'}
   data-turnstile-ready={turnstile ? undefined : 'true'}
   autocomplete={autocomplete}
+  data-confirm={confirmMessage}
+  data-confirm-field={confirmField}
 >
   <noscript>
     <Alert variant="warning" title="ฟอร์มนี้ต้องเปิด JavaScript">
@@ -87,9 +101,11 @@ const {
     <input type="text" id={`${id}-website`} name="website" value="" tabindex="-1" autocomplete="off" />
   </div>
 
+  {confirmMessage && <input type="hidden" name="confirm" value="" data-confirm-input />}
+
   {turnstile && <TurnstileWidget action={turnstileAction} />}
 
-  <Button type="submit" size="lg" disabled={turnstile} class="w-full sm:w-auto sm:self-start" data-turnstile-submit>
+  <Button type="submit" size="lg" variant={submitVariant} disabled={turnstile} class="w-full sm:w-auto sm:self-start" data-turnstile-submit>
     <span data-submit-label>{submitLabel}</span>
   </Button>
 
@@ -178,6 +194,17 @@ const {
       if (form.dataset.submitting === 'true') return;
       if (!form.reportValidity()) return;
 
+      // กล่องยืนยันก่อนส่ง (ปุ่มหลังบ้าน) กดยกเลิก = ไม่ส่ง
+      const confirmInput = form.querySelector<HTMLInputElement>('[data-confirm-input]');
+      if (form.dataset.confirm && confirmInput) {
+        let message = form.dataset.confirm;
+        const fieldName = form.dataset.confirmField;
+        const field = fieldName ? form.elements.namedItem(fieldName) : null;
+        if (field instanceof HTMLInputElement && field.value.trim()) message += `\n\n${field.value.trim()}`;
+        if (!window.confirm(message)) return;
+        confirmInput.value = 'yes';
+      }
+
       clearMessages();
       setSubmitting(true);
 
@@ -199,6 +226,7 @@ const {
       }
 
       setSubmitting(false);
+      if (confirmInput) confirmInput.value = '';
       // โทเคน Turnstile ใช้ได้ครั้งเดียว ขอใหม่ทุกครั้งหลังส่ง (ทั้งสำเร็จและไม่สำเร็จ)
       // ยกเว้นตอนกำลังจะพาไปหน้าอื่น (ขอใหม่ไปก็ไม่ได้ใช้)
       const leaving = ok && typeof body.redirect === 'string';

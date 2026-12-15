@@ -10,6 +10,7 @@
 import BaseLayout from './BaseLayout.astro';
 import Container from '../components/ui/Container.astro';
 import { ADMIN_MENU } from '../lib/admin/menu';
+import { countAwaitingReview } from '../lib/admin/orders/repository.server';
 
 interface Props {
   title: string;
@@ -20,6 +21,17 @@ interface Props {
 }
 
 const { title, menu = false, current } = Astro.props;
+
+// ตัวเลขบนเมนูออร์เดอร์: จำนวนที่รอตรวจสลิป (อ่านด้วย session ของแอดมิน อ่านไม่ได้ = ไม่แสดงตัวเลข)
+let awaitingReview: number | null = null;
+const admin = Astro.locals.admin;
+if (menu && admin?.stage === 'full') {
+  try {
+    awaitingReview = await countAwaitingReview(admin.supabase);
+  } catch (error) {
+    console.error('[admin] count awaiting review failed:', error instanceof Error ? error.message : error);
+  }
+}
 ---
 
 <BaseLayout title={`${title} | หลังบ้าน Medeow Sheets`} description="หลังบ้าน Medeow Sheets" noindex>
@@ -59,6 +71,12 @@ const { title, menu = false, current } = Astro.props;
                     ]}
                   >
                     {item.label}
+                    {item.section === 'orders' && awaitingReview !== null && awaitingReview > 0 && (
+                      <span class="ml-2 inline-flex min-w-7 justify-center rounded-full bg-accent px-2 text-sm font-bold text-on-accent">
+                        {awaitingReview}
+                        <span class="sr-only"> รอตรวจ</span>
+                      </span>
+                    )}
                   </a>
                 </li>
               ))}

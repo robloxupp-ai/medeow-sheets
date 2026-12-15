@@ -1,0 +1,107 @@
+---
+/**
+ * กล่องแม่แบบอีเมลให้เจ้าของร้านคัดลอก/เปิดใน Gmail ไปส่งเอง (เว็บไม่ได้ส่งอีเมลเอง)
+ * ข้อความใส่ใน textarea (Astro escape ให้) ไม่ใช่ HTML (กติกาข้อ 7)
+ * ปุ่มคัดลอกทำงานด้วยสคริปต์ด้านล่าง (ไม่ส่งข้อความไปที่ไหน แค่ใส่คลิปบอร์ด)
+ */
+import { gmailComposeUrl, mailtoUrl, type EmailDraft } from '../../lib/admin/orders/email-templates';
+
+interface Props {
+  id: string;
+  title: string;
+  draft: EmailDraft;
+  /** false = ปิดปุ่มทั้งหมด (เช่น ยังไม่มีลิงก์ทำสำเนา) */
+  enabled?: boolean;
+}
+
+const { id, title, draft, enabled = true } = Astro.props;
+const lineCount = draft.body.split('\n').length;
+---
+
+<section class="flex flex-col gap-3" aria-labelledby={`${id}-title`} data-email-draft>
+  <h3 id={`${id}-title`} class="text-lg font-bold">{title}</h3>
+  <dl class="grid gap-1 text-sm sm:grid-cols-[auto_1fr] sm:gap-x-3">
+    <dt class="text-muted">ถึง</dt>
+    <dd class="break-all font-semibold">{draft.to}</dd>
+    <dt class="text-muted">หัวเรื่อง</dt>
+    <dd class="font-semibold" data-copy-subject>{draft.subject}</dd>
+  </dl>
+  <label for={`${id}-body`} class="sr-only">เนื้อหาอีเมล</label>
+  <textarea
+    id={`${id}-body`}
+    readonly
+    rows={Math.min(Math.max(lineCount + 1, 8), 22)}
+    class="block w-full rounded-xl border border-border bg-surface-2 px-4 py-3 font-sans text-base text-text"
+    data-copy-body>{draft.body}</textarea
+  >
+  <div class="flex flex-wrap gap-2">
+    <button
+      type="button"
+      data-copy-button
+      disabled={!enabled}
+      class="min-h-12 rounded-full border border-border bg-surface px-5 font-bold text-text transition hover:border-accent/60 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      คัดลอกข้อความ
+    </button>
+    <button
+      type="button"
+      data-copy-subject-button
+      disabled={!enabled}
+      class="min-h-12 rounded-full border border-border bg-surface px-5 font-semibold text-muted transition hover:border-accent/60 hover:text-text disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      คัดลอกหัวเรื่อง
+    </button>
+    {
+      enabled ? (
+        <>
+          <a
+            href={gmailComposeUrl(draft)}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="inline-flex min-h-12 items-center rounded-full bg-accent px-5 font-bold text-on-accent transition hover:bg-accent-hover"
+          >
+            เปิดใน Gmail
+          </a>
+          <a
+            href={mailtoUrl(draft)}
+            rel="noopener noreferrer"
+            class="inline-flex min-h-12 items-center rounded-full px-4 font-semibold text-muted underline-offset-4 hover:text-text hover:underline"
+          >
+            เปิดในแอปอีเมล
+          </a>
+        </>
+      ) : null
+    }
+  </div>
+  <p class="min-h-6 font-semibold text-success" role="status" data-copy-status></p>
+</section>
+
+<script>
+  async function copyText(text: string, fallbackSource?: HTMLTextAreaElement): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      if (!fallbackSource) return false;
+      // เบราว์เซอร์เก่า/ไม่อนุญาตคลิปบอร์ด: เลือกข้อความให้ แล้วให้กดคัดลอกเอง
+      fallbackSource.focus();
+      fallbackSource.select();
+      return false;
+    }
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-email-draft]').forEach((box) => {
+    const body = box.querySelector<HTMLTextAreaElement>('[data-copy-body]');
+    const subject = box.querySelector<HTMLElement>('[data-copy-subject]');
+    const status = box.querySelector<HTMLElement>('[data-copy-status]');
+    const say = (ok: boolean, what: string) => {
+      if (status) status.textContent = ok ? `คัดลอก${what}แล้ว` : 'คัดลอกอัตโนมัติไม่ได้ ข้อความถูกเลือกไว้แล้ว กดคัดลอกเองได้เลย';
+    };
+    box.querySelector('[data-copy-button]')?.addEventListener('click', async () => {
+      if (body) say(await copyText(body.value, body), 'ข้อความ');
+    });
+    box.querySelector('[data-copy-subject-button]')?.addEventListener('click', async () => {
+      if (subject) say(await copyText(subject.textContent ?? ''), 'หัวเรื่อง');
+    });
+  });
+</script>

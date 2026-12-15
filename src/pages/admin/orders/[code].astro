@@ -1,0 +1,419 @@
+---
+/**
+ * /admin/orders/[code] รายละเอียดออร์เดอร์ + ปุ่มจัดการ
+ *
+ * - อ่านด้วย session ของแอดมิน (RLS) middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ * - รูปสลิป: signed URL อายุ 60 วินาที สร้างฝั่งเซิร์ฟเวอร์ (bucket slips เป็นส่วนตัว)
+ * - ลิงก์ทำสำเนาโหลดและแสดง "เฉพาะ" ตอนสถานะ verified (ขั้นส่งไฟล์) เท่านั้น สถานะอื่นไม่อ่าน product_secrets เลย
+ * - ทุกปุ่มมีกล่องยืนยันก่อนส่ง (SafeForm confirmMessage) และเซิร์ฟเวอร์ตรวจ confirm=yes ซ้ำ
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/ui/Alert.astro';
+import Card from '../../../components/ui/Card.astro';
+import FormField from '../../../components/ui/FormField.astro';
+import SafeForm from '../../../components/SafeForm.astro';
+import OrderStatusBadge from '../../../components/admin/OrderStatusBadge.astro';
+import EmailDraftBox from '../../../components/admin/EmailDraftBox.astro';
+import { formatSatangExact, formatThaiDateTime } from '../../../lib/orders/format';
+import { getSecurityConfig } from '../../../lib/security/config.server';
+import { ADMIN_NOTE_MAX, adminOrderCodeSchema, REJECT_REASONS } from '../../../lib/admin/orders/schemas';
+import { buildTimeline, type TimelineEvent } from '../../../lib/admin/orders/service';
+import {
+  amountMismatchEmail,
+  deliveryEmail,
+  paymentNotFoundEmail,
+  type EmailDraft,
+} from '../../../lib/admin/orders/email-templates';
+import {
+  createSlipUrl,
+  getDeliveryItems,
+  getOrderAudits,
+  getOrderDetail,
+  SLIP_URL_TTL_SECONDS,
+  type AdminOrderDetail,
+  type DeliveryItem,
+} from '../../../lib/admin/orders/repository.server';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin || admin.stage !== 'full') return Astro.redirect('/admin/login', 303);
+
+const codeParse = adminOrderCodeSchema.safeParse(Astro.params.code);
+if (!codeParse.success) return new Response('ไม่พบออร์เดอร์นี้', { status: 404 });
+const code = codeParse.data;
+
+let order: AdminOrderDetail | null = null;
+let timeline: TimelineEvent[] = [];
+let slipUrl: string | null = null;
+let deliveryItems: DeliveryItem[] = [];
+let loadFailed = false;
+let deliveryLoadFailed = false;
+
+try {
+  order = await getOrderDetail(admin.supabase, code);
+} catch (error) {
+  console.error('[admin/orders] detail failed:', error instanceof Error ? error.message : error);
+  loadFailed = true;
+}
+if (!loadFailed && !order) return new Response('ไม่พบออร์เดอร์นี้', { status: 404 });
+
+if (order) {
+  const [audits, url] = await Promise.all([
+    getOrderAudits(admin.supabase, code).catch((error) => {
+      console.error('[admin/orders] audits failed:', error instanceof Error ? error.message : error);
+      return [];
+    }),
+    order.slipPath ? createSlipUrl(admin.supabase, order.slipPath) : Promise.resolve(null),
+  ]);
+  slipUrl = url;
+  timeline = buildTimeline(order, audits);
+
+  // ขั้นส่งไฟล์เท่านั้นที่อ่านลิงก์ทำสำเนา
+  if (order.status === 'verified') {
+    try {
+      deliveryItems = await getDeliveryItems(admin.supabase, order.productId);
+    } catch (error) {
+      console.error('[admin/orders] delivery items failed:', error instanceof Error ? error.message : error);
+      deliveryLoadFailed = true;
+    }
+  }
+}
+
+const amountText = order ? formatSatangExact(order.amountSatang) : '';
+const orderInfo = order
+  ? { customerName: order.customerName, customerEmail: order.customerEmail, productName: order.productName, code }
+  : null;
+const siteOrigin = getSecurityConfig().siteOrigin ?? Astro.url.origin;
+
+const missingLinks = deliveryItems.filter((item) => !item.url).map((item) => item.name);
+const deliveryReady = order?.status === 'verified' && !deliveryLoadFailed && deliveryItems.length > 0 && missingLinks.length === 0;
+const deliveryDraft: EmailDraft | null =
+  orderInfo && order?.status === 'verified' && !deliveryLoadFailed && deliveryItems.length > 0
+    ? deliveryEmail(
+        orderInfo,
+        deliveryItems.map((item) => ({ name: item.name, url: item.url ?? '[ยังไม่มีลิงก์ทำสำเนา]' })),
+        `${siteOrigin}/how-to-get`,
+      )
+    : null;
+
+const showProblemTemplates = order?.status === 'slip_uploaded' || order?.status === 'rejected';
+
+const DONE_MESSAGES: Record<string, string> = {
+  verify: 'ยืนยันเงินเข้าแล้ว ขั้นต่อไป: ส่งอีเมลลิงก์ทำสำเนาด้านล่าง แล้วกด "บันทึกว่าส่งแล้ว"',
+  reject: 'ปฏิเสธออร์เดอร์แล้ว อย่าลืมส่งอีเมลแจ้งลูกค้า (แม่แบบอยู่ด้านล่าง)',
+  deliver: 'บันทึกว่าส่งไฟล์แล้ว ออร์เดอร์นี้เสร็จเรียบร้อย',
+  note: 'บันทึกโน้ตแล้ว',
+};
+const done = DONE_MESSAGES[Astro.url.searchParams.get('done') ?? ''] ?? null;
+const auditFailed = Astro.url.searchParams.get('audit') === 'failed';
+
+const formatTime = (iso: string) => formatThaiDateTime(new Date(iso));
+const rejectOptions = Object.entries(REJECT_REASONS).map(([value, label]) => ({ value, label }));
+---
+
+<AdminLayout title={`ออร์เดอร์ ${code}`} menu current="/admin/orders">
+  <div class="flex flex-col gap-6">
+    <a href="/admin/orders" class="self-start font-semibold text-muted underline-offset-4 hover:text-text hover:underline">
+      ← กลับไปรายการออร์เดอร์
+    </a>
+
+    {
+      loadFailed && (
+        <Alert variant="danger" title="โหลดออร์เดอร์ไม่สำเร็จ">
+          ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง
+        </Alert>
+      )
+    }
+
+    {
+      order && (
+        <>
+          <header class="flex flex-wrap items-center gap-3">
+            <h1 class="text-title font-mono">{order.code}</h1>
+            <OrderStatusBadge status={order.status} class="text-base" />
+          </header>
+
+          {done && (
+            <Alert variant="success" title="เรียบร้อย">
+              {done}
+            </Alert>
+          )}
+          {auditFailed && (
+            <Alert variant="warning" title="บันทึกประวัติไม่สำเร็จ">
+              รายการด้านบนทำสำเร็จแล้ว แต่ระบบบันทึกประวัติ (audit log) ไม่ได้ กรุณาจดในโน้ตแอดมินว่าทำอะไรไปเมื่อไร
+            </Alert>
+          )}
+
+          {order.status === 'slip_uploaded' && (
+            <div
+              role="alert"
+              class="rounded-card border-2 border-accent bg-accent p-5 text-on-accent shadow-glow-strong sm:p-6"
+            >
+              <p class="text-xl font-bold leading-snug sm:text-2xl">
+                เปิดแอปธนาคาร ดูว่าเงินเข้าตรง {amountText} จริงก่อน ห้ามดูจากสลิปอย่างเดียว
+              </p>
+              <p class="mt-2 font-semibold">สลิปปลอมทำง่ายมาก ยืนยันได้เฉพาะเมื่อเห็นรายการเงินเข้าในบัญชีร้านเท่านั้น</p>
+            </div>
+          )}
+
+          <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div class="flex flex-col gap-6">
+              <Card>
+                <h2 class="mb-4 text-xl font-bold">ข้อมูลออร์เดอร์</h2>
+                <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3">
+                  <dt class="text-muted">ยอดที่ต้องโอน</dt>
+                  <dd class="font-mono text-2xl font-bold text-accent">{amountText}</dd>
+                  <dt class="text-muted">สินค้า</dt>
+                  <dd class="font-semibold">{order.productName}</dd>
+                  <dt class="text-muted">ลูกค้า</dt>
+                  <dd class="font-semibold">{order.customerName}</dd>
+                  <dt class="text-muted">อีเมล</dt>
+                  <dd class="break-all">{order.customerEmail}</dd>
+                  <dt class="text-muted">สั่งเมื่อ</dt>
+                  <dd>{formatTime(order.createdAt)}</dd>
+                  {order.transferAt && (
+                    <>
+                      <dt class="text-muted">โอนเมื่อ (ลูกค้ากรอก)</dt>
+                      <dd>{formatTime(order.transferAt)}</dd>
+                    </>
+                  )}
+                  {order.bankRef && (
+                    <>
+                      <dt class="text-muted">เลขอ้างอิงธนาคาร</dt>
+                      <dd class="break-all font-mono font-semibold">{order.bankRef}</dd>
+                    </>
+                  )}
+                  {order.rejectReason && (
+                    <>
+                      <dt class="text-muted">เหตุผลที่ปฏิเสธ</dt>
+                      <dd class="text-danger">{order.rejectReason}</dd>
+                    </>
+                  )}
+                  {order.slipUploadCount > 1 && (
+                    <>
+                      <dt class="text-muted">แนบสลิป</dt>
+                      <dd>{order.slipUploadCount} ครั้ง (แสดงใบล่าสุด)</dd>
+                    </>
+                  )}
+                </dl>
+              </Card>
+
+              <Card>
+                <h2 class="mb-4 text-xl font-bold">ไทม์ไลน์</h2>
+                <ol class="flex flex-col gap-4 border-l-2 border-border pl-5">
+                  {timeline.map((event) => (
+                    <li class="relative">
+                      <span class="absolute -left-[1.85rem] top-1.5 h-3 w-3 rounded-full bg-accent" aria-hidden="true" />
+                      <p class="font-semibold">{event.label}</p>
+                      <p class="text-sm text-muted">{formatTime(event.at)}</p>
+                      {event.detail && <p class="text-sm text-muted">{event.detail}</p>}
+                    </li>
+                  ))}
+                </ol>
+              </Card>
+            </div>
+
+            <Card>
+              <h2 class="mb-4 text-xl font-bold">สลิปโอนเงิน</h2>
+              {!order.slipPath && <p class="text-muted">ลูกค้ายังไม่ได้แนบสลิป</p>}
+              {order.slipPath && slipUrl && (
+                <>
+                  <a href={slipUrl} target="_blank" rel="noopener noreferrer" class="block">
+                    <img
+                      src={slipUrl}
+                      alt={`สลิปโอนเงินของออร์เดอร์ ${order.code}`}
+                      class="mx-auto max-h-[70vh] w-auto rounded-xl border border-border bg-surface-2"
+                      referrerpolicy="no-referrer"
+                    />
+                  </a>
+                  <p class="mt-3 text-sm text-muted">
+                    ลิงก์รูปใช้ได้ {SLIP_URL_TTL_SECONDS} วินาที ถ้ารูปไม่ขึ้น/กดขยายไม่ได้ ให้รีเฟรชหน้า
+                  </p>
+                </>
+              )}
+              {order.slipPath && !slipUrl && (
+                <Alert variant="warning" title="เปิดรูปสลิปไม่ได้">
+                  ไฟล์อาจถูกลบตามระยะเวลาเก็บสลิปแล้ว หรือระบบขัดข้อง ลองรีเฟรชหน้าอีกครั้ง
+                </Alert>
+              )}
+            </Card>
+          </div>
+
+          {/* ---------- ขั้นตรวจเงินเข้า ---------- */}
+          {order.status === 'slip_uploaded' && (
+            <div class="grid gap-6 lg:grid-cols-2">
+              <Card class="border-accent/60">
+                <h2 class="mb-2 text-xl font-bold">เงินเข้าจริง: ยืนยันออร์เดอร์</h2>
+                <p class="mb-4 text-muted">
+                  กรอกเลขอ้างอิงรายการ (เลขที่รายการ) จากรายการเงินเข้าในแอปธนาคาร ไม่ใช่จากสลิปของลูกค้า
+                </p>
+                <SafeForm
+                  id="verify-form"
+                  action={`/api/admin/orders/${order.code}/verify`}
+                  submitLabel="ยืนยันว่าเงินเข้าแล้ว"
+                  turnstile={false}
+                  resetOnSuccess={false}
+                  autocomplete="off"
+                  confirmMessage={`ยืนยันว่าเห็นเงินเข้า ${amountText} ในแอปธนาคารของร้านแล้ว (ไม่ได้ดูจากสลิปอย่างเดียว)?\nเลขอ้างอิง:`}
+                  confirmField="bank_ref"
+                >
+                  <FormField
+                    id="verify-bank-ref"
+                    label="เลขอ้างอิงรายการจากแอปธนาคาร"
+                    name="bank_ref"
+                    required
+                    maxlength={60}
+                    autocapitalize="characters"
+                    spellcheck="false"
+                    hint="ตัวอักษรอังกฤษ ตัวเลข และขีด (-) เว้นวรรคได้ ระบบตัดให้เอง"
+                  />
+                </SafeForm>
+              </Card>
+
+              <Card>
+                <h2 class="mb-2 text-xl font-bold">มีปัญหา: ปฏิเสธออร์เดอร์</h2>
+                <p class="mb-4 text-muted">ลูกค้าจะเห็นเหตุผลนี้ในหน้าเช็กสถานะออร์เดอร์ ส่งอีเมลแจ้งลูกค้าด้วยแม่แบบด้านล่าง</p>
+                <SafeForm
+                  id="reject-form"
+                  action={`/api/admin/orders/${order.code}/reject`}
+                  submitLabel="ปฏิเสธออร์เดอร์"
+                  submitVariant="secondary"
+                  turnstile={false}
+                  resetOnSuccess={false}
+                  confirmMessage={`ยืนยันปฏิเสธออร์เดอร์ ${order.code}? เปลี่ยนกลับเองไม่ได้`}
+                >
+                  <FormField
+                    id="reject-reason"
+                    label="เหตุผล"
+                    name="reason"
+                    as="select"
+                    required
+                    options={rejectOptions}
+                    placeholderOption="เลือกเหตุผล"
+                  />
+                  <FormField
+                    id="reject-detail"
+                    label="รายละเอียดเพิ่มเติม"
+                    name="detail"
+                    optional
+                    maxlength={300}
+                    hint='จำเป็นถ้าเลือก "อื่นๆ" เช่น ได้รับ ฿150.00 ขาด ฿49.37'
+                  />
+                </SafeForm>
+              </Card>
+            </div>
+          )}
+
+          {order.status === 'awaiting_payment' && (
+            <Alert variant="info" title="รอลูกค้าโอนและแนบสลิป">
+              ยังทำอะไรไม่ได้จนกว่าลูกค้าจะแนบสลิป ถ้าไม่โอนภายในเวลาที่กำหนด ระบบจะยกเลิกให้อัตโนมัติ
+            </Alert>
+          )}
+
+          {/* ---------- ขั้นส่งไฟล์ (ที่เดียวที่แสดงลิงก์ทำสำเนา) ---------- */}
+          {order.status === 'verified' && (
+            <Card class="border-success/60">
+              <h2 class="mb-2 text-xl font-bold">ส่งไฟล์ให้ลูกค้า</h2>
+              <ol class="mb-5 list-decimal pl-5 text-muted">
+                <li>กด "เปิดใน Gmail" (หรือคัดลอกข้อความไปวางในอีเมล) แล้วตรวจชื่อ/ลิงก์ให้เรียบร้อย</li>
+                <li>กดส่งอีเมลจาก Gmail</li>
+                <li>กลับมากด "บันทึกว่าส่งแล้ว"</li>
+              </ol>
+
+              {deliveryLoadFailed && (
+                <Alert variant="danger" title="โหลดลิงก์ทำสำเนาไม่สำเร็จ">
+                  ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง
+                </Alert>
+              )}
+              {!deliveryLoadFailed && deliveryItems.length === 0 && (
+                <Alert variant="danger" title="ไม่พบสินค้าของออร์เดอร์นี้">
+                  สินค้าอาจถูกลบไปแล้ว ติดต่อลูกค้าและส่งลิงก์ด้วยตัวเอง
+                </Alert>
+              )}
+              {missingLinks.length > 0 && (
+                <Alert variant="warning" title="ยังไม่มีลิงก์ทำสำเนา">
+                  สินค้าเหล่านี้ยังไม่ได้ใส่ลิงก์ทำสำเนาในหลังบ้าน: {missingLinks.join(', ')} (TODO: ใส่ลิงก์ในเมนูสินค้า งานที่ 14)
+                </Alert>
+              )}
+
+              {deliveryDraft && (
+                <div class="mt-4">
+                  <EmailDraftBox id="delivery-email" title="อีเมลส่งไฟล์" draft={deliveryDraft} enabled={deliveryReady} />
+                </div>
+              )}
+
+              <div class="mt-6 border-t border-border pt-6">
+                <SafeForm
+                  id="deliver-form"
+                  action={`/api/admin/orders/${order.code}/deliver`}
+                  submitLabel="บันทึกว่าส่งแล้ว"
+                  turnstile={false}
+                  resetOnSuccess={false}
+                  confirmMessage={`ส่งอีเมลลิงก์ทำสำเนาถึง ${order.customerEmail} แล้วจริงใช่ไหม?`}
+                />
+              </div>
+            </Card>
+          )}
+
+          {order.status === 'delivered' && order.deliveredAt && (
+            <Alert variant="success" title="ส่งไฟล์แล้ว">
+              บันทึกว่าส่งเมื่อ {formatTime(order.deliveredAt)} ถ้าลูกค้าบอกว่าไม่ได้รับอีเมล ดูวิธีใน docs/ORDER-SOP.md
+            </Alert>
+          )}
+
+          {order.status === 'cancelled' && (
+            <Alert variant="info" title="ออร์เดอร์ถูกยกเลิก">
+              ลูกค้าไม่ได้โอนภายในเวลาที่กำหนด ถ้าลูกค้าบอกว่าโอนแล้ว ให้ตรวจในแอปธนาคาร แล้วให้ลูกค้าสั่งซื้อใหม่ (ดู docs/ORDER-SOP.md)
+            </Alert>
+          )}
+
+          {/* ---------- แม่แบบอีเมลกรณีมีปัญหา (ไม่มีลิงก์ทำสำเนา) ---------- */}
+          {showProblemTemplates && orderInfo && (
+            <Card>
+              <h2 class="mb-4 text-xl font-bold">แม่แบบอีเมลแจ้งปัญหา</h2>
+              <div class="flex flex-col gap-8">
+                <EmailDraftBox
+                  id="mismatch-email"
+                  title="ยอดเงินไม่ตรง (แก้ [ใส่ยอดที่ได้รับจริง] ก่อนส่ง)"
+                  draft={amountMismatchEmail(orderInfo, amountText)}
+                />
+                <EmailDraftBox
+                  id="not-found-email"
+                  title="ไม่พบเงินเข้า"
+                  draft={paymentNotFoundEmail(orderInfo, amountText)}
+                />
+              </div>
+            </Card>
+          )}
+
+          {/* ---------- โน้ตแอดมิน ---------- */}
+          <Card>
+            <h2 class="mb-2 text-xl font-bold">โน้ตแอดมิน</h2>
+            <p class="mb-4 text-muted">เห็นเฉพาะหลังบ้าน ลูกค้าไม่เห็น ห้ามใส่ลิงก์ทำสำเนาหรือเลขบัญชีในโน้ต</p>
+            <SafeForm
+              id="note-form"
+              action={`/api/admin/orders/${order.code}/note`}
+              submitLabel="บันทึกโน้ต"
+              submitVariant="secondary"
+              turnstile={false}
+              resetOnSuccess={false}
+              confirmMessage="บันทึกโน้ตนี้ทับโน้ตเดิม?"
+            >
+              <FormField
+                id="admin-note"
+                label="โน้ต"
+                name="note"
+                as="textarea"
+                rows={4}
+                maxlength={ADMIN_NOTE_MAX}
+                value={order.adminNote ?? ''}
+                optional
+              />
+            </SafeForm>
+          </Card>
+        </>
+      )
+    }
+  </div>
+</AdminLayout>
