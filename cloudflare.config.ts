@@ -18,6 +18,8 @@ export default defineConfig({
 			IP_HASH_SALT: bindings.secret(),
 			// เลขพร้อมเพย์ที่ใช้สร้าง QR (src/lib/orders/promptpay.server.ts) ต้องใส่ใน Cloudflare ก่อน push
 			PROMPTPAY_ID: bindings.secret(),
+			// เซ็นลิงก์ยกเลิกรับข่าวสาร (src/lib/unsubscribe.ts) ต้องใส่ใน Cloudflare ก่อน push
+			UNSUBSCRIBE_SECRET: bindings.secret(),
 
 			// จำกัดจำนวนครั้งต่อ IP (period ได้แค่ 10 หรือ 60 วินาที นับแยกตามจุดให้บริการ = ค่าประมาณ)
 			// namespace คือเลขที่เราตั้งเอง ห้ามซ้ำกันในบัญชี Cloudflare (ซ้ำ = ใช้ตัวนับร่วมกัน)

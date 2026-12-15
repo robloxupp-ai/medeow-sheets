@@ -1,0 +1,290 @@
+---
+/**
+ * หน้า "รับเทมเพลตฟรี" /free (ไฟล์นิ่ง)
+ *
+ * - ฟอร์ม SafeForm ส่งไป POST /api/free (Turnstile + ช่องดักบอท + zod ฝั่งเซิร์ฟเวอร์)
+ * - ส่งสำเร็จแล้ว API ตอบลิงก์ของฟรี (settings.free_template_url) มาใน data.templateUrl
+ *   สคริปต์ท้ายหน้ารับเฉพาะลิงก์ https://docs.google.com/ แล้วใส่เป็น href (ไม่ใส่ HTML จากเซิร์ฟเวอร์ กติกาข้อ 7)
+ *   ยังไม่ได้ตั้งลิงก์ = แสดงว่า "ลิงก์จะส่งให้ทางอีเมล"
+ * - ช่องยินยอมรับข่าวสารไม่ติ๊กไว้ก่อน และไม่บังคับ (ไม่ติ๊กก็รับของฟรีได้)
+ * - ห้ามใส่ลิงก์ของฟรีในไฟล์นี้ (ใส่ผ่านหลังบ้านเท่านั้น กติกาข้อ 1)
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SafeForm from '../components/SafeForm.astro';
+import Alert from '../components/ui/Alert.astro';
+import Button from '../components/ui/Button.astro';
+import Card from '../components/ui/Card.astro';
+import FormField from '../components/ui/FormField.astro';
+import Footer from '../components/ui/Footer.astro';
+import Navbar from '../components/ui/Navbar.astro';
+import Section from '../components/ui/Section.astro';
+import { policyHref, productHref } from '../config/site';
+
+const fullVersionHref = productHref({ slug: 'weekly-report' });
+
+/*
+ * TODO เจ้าของร้าน: ยืนยันว่าฉบับย่อมีอะไรบ้าง และต่างจากฉบับเต็มตรงไหน ให้ตรงกับไฟล์จริง
+ * (ตอนนี้ร่างจากรายละเอียดฉบับเต็มในฐานข้อมูล) แก้ที่ freeIncludes และ compareRows ด้านล่าง
+ */
+const freeIncludes = [
+  {
+    title: 'ตารางบันทึกงานรายวัน',
+    description: 'จดงานที่ทำในแต่ละวันลงชีตเดียว เลือกสถานะงานจากรายการได้ ไม่ต้องพิมพ์ซ้ำ',
+  },
+  {
+    title: 'สรุปงานของสัปดาห์',
+    description: 'เห็นทันทีว่าสัปดาห์นี้ทำงานไปกี่ชิ้น เสร็จแล้วกี่ชิ้น และยังค้างกี่ชิ้น',
+  },
+  {
+    title: 'ชีตวิธีใช้ภาษาไทย',
+    description: 'อธิบายทีละขั้น ทำสำเนาเข้า Google Drive แล้วเริ่มใช้ได้เลย',
+  },
+];
+
+const compareRows: { label: string; free: boolean; full: boolean }[] = [
+  { label: 'บันทึกงานรายวันในตารางเดียว', free: true, full: true },
+  { label: 'สรุปจำนวนงานเสร็จ / ค้างของสัปดาห์', free: true, full: true },
+  { label: 'ชีตวิธีใช้ภาษาไทย', free: true, full: true },
+  { label: 'ปุ่มเดียวสรุปเป็นรายงาน พร้อมคัดลอกไปวางในอีเมลหรือแชต', free: false, full: true },
+  { label: 'แยกงานเสร็จ งานค้าง และงานสัปดาห์หน้าให้อัตโนมัติ', free: false, full: true },
+  { label: 'ชีตตัวอย่างที่กรอกข้อมูลไว้แล้ว', free: false, full: true },
+];
+---
+
+<BaseLayout
+  title="รับเทมเพลตรายงานประจำสัปดาห์ (ฉบับย่อ) ฟรี | Medeow Sheets"
+  description="รับเทมเพลต Google Sheets รายงานประจำสัปดาห์ฉบับย่อฟรี กรอกชื่อและอีเมลแล้วทำสำเนาเข้า Google Drive ของคุณได้เลย"
+>
+  <Navbar />
+
+  <main id="main">
+    <!-- 1) หัวข้อ + ภาพตัวอย่าง -->
+    <Section tone="glow">
+      <div class="grid items-center gap-10 lg:grid-cols-2">
+        <div>
+          <p class="mb-4 flex items-center gap-3 text-sm font-bold tracking-wide text-accent">
+            <span class="h-0.5 w-6 rounded-full bg-accent" aria-hidden="true"></span>
+            ของฟรี
+          </p>
+          <h1 class="text-display lg:text-[3.25rem]">
+            <span class="inline-block">รับเทมเพลตรายงาน</span>{' '}
+            <span class="inline-block">ประจำสัปดาห์</span>{' '}
+            <span class="inline-block text-accent">(ฉบับย่อ) ฟรี</span>
+          </h1>
+          <p class="mt-5 max-w-xl text-lg text-muted sm:text-xl">
+            ลองจดงานรายวันและดูสรุปทั้งสัปดาห์ใน Google Sheets กรอกชื่อและอีเมล แล้วทำสำเนาเข้าไดรฟ์ของคุณได้เลย
+          </p>
+          <div class="mt-8">
+            <Button href="#get" size="lg" class="w-full sm:w-auto">รับเทมเพลตฟรี</Button>
+          </div>
+        </div>
+
+        <!-- TODO เจ้าของร้าน: เปลี่ยนเป็นภาพหน้าจอเทมเพลตฉบับย่อจริง (ใส่ไฟล์ใน src/assets แล้วใช้ <Image />) -->
+        <figure
+          class="grid aspect-[4/3] place-items-center rounded-card border-2 border-dashed border-accent/40 bg-surface/70 p-6 text-center"
+        >
+          <figcaption class="flex flex-col items-center gap-3">
+            <span class="grid size-14 place-items-center rounded-full bg-accent/15 text-2xl font-bold text-accent" aria-hidden="true">
+              ▦
+            </span>
+            <span class="font-bold text-accent">TODO: ภาพตัวอย่างเทมเพลตฉบับย่อ</span>
+            <span class="text-muted">ใส่ภาพหน้าจอจริงก่อนเปิดร้าน</span>
+          </figcaption>
+        </figure>
+      </div>
+    </Section>
+
+    <!-- 2) ได้อะไรบ้าง -->
+    <Section id="includes" kicker="ได้อะไรบ้าง" title="ในฉบับย่อมี 3 อย่าง" tone="surface">
+      <ul class="grid gap-5 md:grid-cols-3">
+        {
+          freeIncludes.map((item, index) => (
+            <Card as="li" class="flex gap-4 md:flex-col">
+              <span
+                class="grid size-11 shrink-0 place-items-center rounded-full border border-accent/40 bg-accent/10 text-lg font-bold text-accent"
+                aria-hidden="true"
+              >
+                {index + 1}
+              </span>
+              <div>
+                <h3 class="text-xl font-bold">{item.title}</h3>
+                <p class="mt-2 text-muted">{item.description}</p>
+              </div>
+            </Card>
+          ))
+        }
+      </ul>
+      <p class="mt-6 font-semibold text-accent">
+        TODO เจ้าของร้าน: ยืนยันว่าฉบับย่อมีอะไรบ้าง และต่างจากฉบับเต็มตรงไหน ให้ตรงกับไฟล์จริง
+      </p>
+    </Section>
+
+    <!-- 3) ฉบับย่อ vs ฉบับเต็ม -->
+    <Section
+      id="compare"
+      kicker="ฉบับย่อ vs ฉบับเต็ม"
+      title="อยากได้รายงานพร้อมส่งในคลิกเดียว ใช้ฉบับเต็ม"
+      description="ฉบับย่อให้ลองจดงานและดูสรุปเอง ฉบับเต็มรวมเป็นรายงานพร้อมส่งหัวหน้าให้อัตโนมัติ"
+    >
+      <div class="max-w-3xl overflow-hidden rounded-card border border-border bg-surface">
+        <table class="w-full border-collapse text-left">
+          <caption class="sr-only">เทียบสิ่งที่มีในฉบับย่อ (ฟรี) และฉบับเต็ม</caption>
+          <thead>
+            <tr class="border-b border-border bg-surface-2">
+              <th scope="col" class="px-4 py-3 font-semibold sm:px-6">สิ่งที่ได้</th>
+              <th scope="col" class="w-16 px-1 py-3 text-center font-semibold sm:w-28 sm:px-2">ฉบับย่อ<br class="sm:hidden" /> (ฟรี)</th>
+              <th scope="col" class="w-16 px-1 py-3 text-center font-semibold text-accent sm:w-28 sm:px-2">ฉบับเต็ม</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              compareRows.map((row) => (
+                <tr class="border-b border-border last:border-b-0">
+                  <th scope="row" class="px-4 py-3 font-normal sm:px-6">{row.label}</th>
+                  {[row.free, row.full].map((has) => (
+                    <td class="px-1 py-3 text-center sm:px-2">
+                      <span class:list={['text-lg font-bold', has ? 'text-accent' : 'text-muted']} aria-hidden="true">
+                        {has ? '✓' : '–'}
+                      </span>
+                      <span class="sr-only">{has ? 'มี' : 'ไม่มี'}</span>
+                    </td>
+                  ))}
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mt-6">
+        <Button href={fullVersionHref} variant="secondary" class="w-full sm:w-auto">ดูเทมเพลตฉบับเต็ม</Button>
+      </div>
+    </Section>
+
+    <!-- 4) ฟอร์มรับของฟรี -->
+    <Section
+      id="get"
+      kicker="รับเทมเพลตฟรี"
+      title="กรอกชื่อและอีเมล รับลิงก์ทำสำเนา"
+      description="ไม่มีค่าใช้จ่าย ไม่ต้องสมัครสมาชิก"
+      tone="surface"
+    >
+      <div class="max-w-2xl">
+        <Card glow>
+          <div data-free-form-wrap>
+            <SafeForm
+              action="/api/free"
+              submitLabel="รับเทมเพลตฟรี"
+              turnstileAction="free"
+              successTitle="ลงชื่อเรียบร้อยแล้ว"
+              id="free-form"
+            >
+              <FormField label="ชื่อ" name="name" id="free-name" autocomplete="name" required maxlength={100} />
+              <FormField
+                label="อีเมล"
+                name="email"
+                id="free-email"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                required
+                maxlength={254}
+                hint="ใช้อีเมลที่เปิดอ่านบ่อย ถ้าลิงก์ยังไม่พร้อม ร้านจะส่งไปที่อีเมลนี้"
+              />
+              <div data-form-field class="flex flex-col gap-2">
+                <label class="flex items-start gap-3">
+                  <input
+                    type="checkbox"
+                    name="consent_marketing"
+                    id="free-consent"
+                    class="mt-1 size-5 shrink-0 accent-accent"
+                  />
+                  <span>ฉันยินยอมรับข่าวสารสินค้าใหม่ทางอีเมล (ไม่บังคับ ไม่ติ๊กก็รับของฟรีได้)</span>
+                </label>
+              </div>
+            </SafeForm>
+
+            <p class="mt-5 border-t border-border pt-5 text-muted">
+              เราจะส่งข่าวสินค้าใหม่ไม่บ่อย และยกเลิกรับได้ทุกเมื่อ
+              <a href={policyHref.privacy} class="font-semibold text-accent underline underline-offset-4">
+                อ่านนโยบายความเป็นส่วนตัว
+              </a>
+            </p>
+          </div>
+
+          <!-- ผลหลังส่งสำเร็จ (สคริปต์ท้ายหน้าเติมข้อความและลิงก์) -->
+          <div hidden data-free-result class="flex flex-col gap-5" tabindex="-1">
+            <Alert variant="success" title="ลงชื่อเรียบร้อยแล้ว">
+              <span data-free-message></span>
+            </Alert>
+            <div hidden data-free-link-wrap>
+              <Button href="#" size="lg" target="_blank" rel="noopener noreferrer" class="w-full sm:w-auto" data-free-link>
+                ทำสำเนาเทมเพลตเข้า Google Drive
+                <span class="sr-only"> (เปิดในแท็บใหม่)</span>
+                <span aria-hidden="true">↗</span>
+              </Button>
+            </div>
+            <div class="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <Button href={fullVersionHref} variant="secondary" class="w-full sm:w-auto">ดูเทมเพลตฉบับเต็ม</Button>
+              <Button variant="ghost" class="w-full sm:w-auto" data-free-again>ลงชื่อด้วยอีเมลอื่น</Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    </Section>
+  </main>
+
+  <Footer />
+</BaseLayout>
+
+<script>
+  /**
+   * หลังส่งฟอร์มสำเร็จ: ซ่อนฟอร์ม แล้วแสดงข้อความ + ปุ่มลิงก์ของฟรี
+   * รับเฉพาะลิงก์ https://docs.google.com/ (ตรงกับที่ฐานข้อมูลยอม) ค่าอื่นไม่แสดงปุ่ม
+   */
+  const ALLOWED_HOST = 'docs.google.com';
+  const LINK_BY_EMAIL = 'ลิงก์จะส่งให้ทางอีเมล';
+  const LINK_READY = 'กดปุ่มด้านล่างเพื่อทำสำเนาเทมเพลตเข้า Google Drive ของคุณ';
+
+  const safeTemplateUrl = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' && url.hostname === ALLOWED_HOST ? url.href : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const form = document.querySelector<HTMLFormElement>('#free-form');
+  const formWrap = document.querySelector<HTMLElement>('[data-free-form-wrap]');
+  const result = document.querySelector<HTMLElement>('[data-free-result]');
+  const message = document.querySelector<HTMLElement>('[data-free-message]');
+  const linkWrap = document.querySelector<HTMLElement>('[data-free-link-wrap]');
+  const link = document.querySelector<HTMLAnchorElement>('a[data-free-link]');
+  const again = document.querySelector<HTMLButtonElement>('[data-free-again]');
+
+  form?.addEventListener('safe-form:success', (event) => {
+    const detail = (event as CustomEvent<{ message?: string; data?: Record<string, string> }>).detail ?? {};
+    const url = safeTemplateUrl(detail.data?.templateUrl);
+
+    if (message) message.textContent = url ? LINK_READY : LINK_BY_EMAIL;
+    if (link && linkWrap) {
+      if (url) link.href = url;
+      else link.removeAttribute('href');
+      linkWrap.hidden = !url;
+    }
+    if (formWrap) formWrap.hidden = true;
+    if (result) {
+      result.hidden = false;
+      result.focus({ preventScroll: true });
+      result.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  });
+
+  again?.addEventListener('click', () => {
+    if (result) result.hidden = true;
+    if (formWrap) formWrap.hidden = false;
+    form?.querySelector<HTMLElement>('[data-form-success]')?.setAttribute('hidden', '');
+    form?.querySelector<HTMLInputElement>('#free-name')?.focus();
+  });
+</script>

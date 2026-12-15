@@ -55,6 +55,11 @@ export interface FormResponseBody {
   fieldErrors?: Record<string, string>;
   /** ถ้ามี SafeForm จะพาไปหน้านี้หลังส่งสำเร็จ (ต้องขึ้นต้นด้วย / เท่านั้น) */
   redirect?: string;
+  /**
+   * ข้อมูลเพิ่มให้หน้าเว็บใช้ต่อ (SafeForm ส่งต่อใน event "safe-form:success")
+   * หน้าที่อ่านค่านี้ต้องตรวจค่าเองก่อนใช้ และใส่ลงหน้าเว็บด้วย textContent/href ที่ตรวจแล้วเท่านั้น
+   */
+  data?: Record<string, string>;
 }
 
 const JSON_HEADERS = {
@@ -62,7 +67,10 @@ const JSON_HEADERS = {
   'Cache-Control': 'no-store',
 };
 
-export function formSuccess(message: string = MESSAGES.success, extra: { redirect?: string } = {}): Response {
+export function formSuccess(
+  message: string = MESSAGES.success,
+  extra: { redirect?: string; data?: Record<string, string> } = {},
+): Response {
   const body: FormResponseBody = { ok: true, message, ...extra };
   return new Response(JSON.stringify(body), { status: 200, headers: JSON_HEADERS });
 }

@@ -1,0 +1,137 @@
+---
+/**
+ * หน้ายกเลิกรับข่าวสาร /unsubscribe?id=<รหัสผู้ลงชื่อ>&t=<โทเคน HMAC> (ทำงานฝั่งเซิร์ฟเวอร์ ห้ามแคช ห้ามส่ง Referer)
+ *
+ * - เปิดลิงก์ (GET): ตรวจโทเคน แล้วแสดงปุ่ม "ยืนยันยกเลิกรับข่าวสาร" ยังไม่บันทึกอะไร
+ *   เพราะระบบสแกนลิงก์ในอีเมล (เช่น ตัวกันไวรัสของบริษัท) เปิดทุกลิงก์อัตโนมัติ ถ้าบันทึกตอนเปิด
+ *   ลูกค้าจะถูกยกเลิกเองโดยไม่ได้กด
+ * - กดปุ่ม (POST ไปหน้าเดิม): ตรวจโทเคนซ้ำ แล้วบันทึก free_signups.unsubscribed_at
+ *   (Astro ตรวจ Origin ของฟอร์ม POST ให้อยู่แล้ว เว็บอื่นแอบส่งฟอร์มแทนไม่ได้)
+ * - โทเคนปลอม / ลิงก์ไม่ครบ → แจ้งว่าลิงก์ไม่ถูกต้อง ไม่บอกว่าผิดตรงไหน
+ * - ค่าจาก URL และฟอร์มตรวจด้วย zod (กติกาข้อ 4) ข้อความ error ไม่บอกรายละเอียดภายใน (กติกาข้อ 10)
+ */
+import BaseLayout from '../layouts/BaseLayout.astro';
+import Alert from '../components/ui/Alert.astro';
+import Button from '../components/ui/Button.astro';
+import Card from '../components/ui/Card.astro';
+import Container from '../components/ui/Container.astro';
+import Footer from '../components/ui/Footer.astro';
+import Navbar from '../components/ui/Navbar.astro';
+import { NO_STORE_CACHE_CONTROL } from '../lib/cache';
+import { unsubscribeSchema } from '../lib/free/schemas';
+import { markUnsubscribed } from '../lib/free/repository.server';
+import { getUnsubscribeSecret, verifyUnsubscribeToken } from '../lib/unsubscribe';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', NO_STORE_CACHE_CONTROL);
+
+/** ฟอร์มยืนยันมีแค่ 2 ช่องสั้นๆ คำขอใหญ่กว่านี้ไม่ใช่จากปุ่มของเรา */
+const MAX_POST_BYTES = 2048;
+
+type State = 'confirm' | 'done' | 'invalid' | 'error';
+let state: State = 'invalid';
+
+const isPost = Astro.request.method === 'POST';
+let raw: Record<string, unknown> = {};
+if (isPost) {
+  // เบราว์เซอร์ส่ง Content-Length กับฟอร์มเสมอ ไม่มี/ใหญ่เกิน = ไม่อ่าน body (ถือว่าลิงก์ไม่ถูกต้อง)
+  const declared = Number(Astro.request.headers.get('Content-Length') ?? 'NaN');
+  if (Number.isFinite(declared) && declared <= MAX_POST_BYTES) {
+    const form = await Astro.request.formData().catch(() => null);
+    raw = { id: form?.get('id') ?? undefined, t: form?.get('t') ?? undefined };
+  }
+} else {
+  raw = { id: Astro.url.searchParams.get('id') ?? undefined, t: Astro.url.searchParams.get('t') ?? undefined };
+}
+
+const parsed = unsubscribeSchema.safeParse(raw);
+const secret = getUnsubscribeSecret();
+let link: { id: string; t: string } | null = null;
+
+if (!secret) {
+  console.error('[unsubscribe] UNSUBSCRIBE_SECRET is not set or too short');
+  state = 'error';
+} else if (parsed.success && (await verifyUnsubscribeToken(parsed.data.id, parsed.data.t, secret))) {
+  link = parsed.data;
+  if (isPost) {
+    try {
+      await markUnsubscribed(link.id);
+      state = 'done';
+    } catch (error) {
+      console.error('[unsubscribe]', error instanceof Error ? error.message : error);
+      state = 'error';
+    }
+  } else {
+    state = 'confirm';
+  }
+} else {
+  console.warn('[unsubscribe] invalid link');
+  state = 'invalid';
+}
+
+Astro.response.status = state === 'invalid' ? 400 : state === 'error' ? 503 : 200;
+---
+
+<BaseLayout title="ยกเลิกรับข่าวสาร | Medeow Sheets" description="ยกเลิกรับข่าวสารสินค้าใหม่ทางอีเมล" noindex>
+  <Navbar />
+
+  <main id="main" class="section--glow relative py-10 sm:py-16">
+    <Container class="max-w-2xl">
+      <h1 class="text-title">ยกเลิกรับข่าวสาร</h1>
+
+      <Card class="mt-8">
+        {
+          state === 'confirm' && link && (
+            <div class="flex flex-col gap-5">
+              <p class="text-lg">
+                กดปุ่มด้านล่างเพื่อหยุดรับอีเมลข่าวสินค้าใหม่จาก Medeow Sheets
+                คุณยังใช้เทมเพลตที่ได้ไปแล้วได้ตามปกติ
+              </p>
+              <form method="post" action="/unsubscribe" class="flex flex-col gap-4">
+                <input type="hidden" name="id" value={link.id} />
+                <input type="hidden" name="t" value={link.t} />
+                <Button type="submit" size="lg" class="w-full sm:w-auto sm:self-start">
+                  ยืนยันยกเลิกรับข่าวสาร
+                </Button>
+              </form>
+            </div>
+          )
+        }
+
+        {
+          state === 'done' && (
+            <div class="flex flex-col gap-5">
+              <Alert variant="success" title="ยกเลิกรับข่าวสารเรียบร้อยแล้ว">
+                เราจะไม่ส่งอีเมลข่าวสินค้าใหม่ไปที่อีเมลนี้อีก ถ้าเปลี่ยนใจ ลงชื่อรับของฟรีอีกครั้งแล้วติ๊กยินยอมรับข่าวสารได้
+              </Alert>
+              <Button href="/" variant="secondary" class="w-full sm:w-auto sm:self-start">กลับหน้าแรก</Button>
+            </div>
+          )
+        }
+
+        {
+          state === 'invalid' && (
+            <div class="flex flex-col gap-5">
+              <Alert variant="danger" title="ลิงก์ไม่ถูกต้อง">
+                ลิงก์ยกเลิกรับข่าวสารไม่ครบหรือไม่ถูกต้อง กรุณากดลิงก์จากอีเมลอีกครั้ง
+                ถ้ายังไม่ได้ ตอบกลับอีเมลฉบับนั้นเพื่อแจ้งร้านให้ยกเลิกให้
+              </Alert>
+              <Button href="/" variant="secondary" class="w-full sm:w-auto sm:self-start">กลับหน้าแรก</Button>
+            </div>
+          )
+        }
+
+        {
+          state === 'error' && (
+            <Alert variant="danger" title="ระบบขัดข้องชั่วคราว">
+              ยังยกเลิกไม่สำเร็จ กรุณาลองใหม่อีกครั้งในอีกสักครู่ หรือตอบกลับอีเมลฉบับนั้นเพื่อแจ้งร้านให้ยกเลิกให้
+            </Alert>
+          )
+        }
+      </Card>
+    </Container>
+  </main>
+
+  <Footer />
+</BaseLayout>

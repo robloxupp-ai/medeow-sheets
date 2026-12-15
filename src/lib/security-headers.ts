@@ -71,10 +71,10 @@ export const PRIVATE_ROUTE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * หน้าที่ห้ามแคช/ห้ามขึ้น Google: หลังบ้าน, API, หน้าสั่งซื้อ/ชำระเงิน และหน้าขอบคุณ
- * (หน้าชำระเงินและหน้าขอบคุณมีข้อมูลเฉพาะคนและโทเคนลับใน URL)
+ * หน้าที่ห้ามแคช/ห้ามขึ้น Google: หลังบ้าน, API, หน้าสั่งซื้อ/ชำระเงิน, หน้าขอบคุณ และหน้ายกเลิกรับข่าวสาร
+ * (หน้าชำระเงิน หน้าขอบคุณ และหน้ายกเลิกรับข่าวสาร มีโทเคนลับใน URL)
  */
-export const PRIVATE_ROUTE_PREFIXES = ['/admin', '/api', '/checkout', '/thank-you'] as const;
+export const PRIVATE_ROUTE_PREFIXES = ['/admin', '/api', '/checkout', '/thank-you', '/unsubscribe'] as const;
 
 function matchesPrefix(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -85,7 +85,7 @@ export function isPrivateRoute(pathname: string): boolean {
 }
 
 /** หน้าที่มีโทเคนลับใน URL (?t=...) ห้ามส่ง URL นี้ไปกับลิงก์หรือคำขอใดๆ ผ่าน Referer */
-export const SECRET_URL_ROUTE_PREFIXES = ['/checkout/pay', '/thank-you'] as const;
+export const SECRET_URL_ROUTE_PREFIXES = ['/checkout/pay', '/thank-you', '/unsubscribe'] as const;
 
 export const SECRET_URL_HEADERS: Readonly<Record<string, string>> = {
   'Referrer-Policy': 'no-referrer',

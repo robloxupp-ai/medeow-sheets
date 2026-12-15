@@ -16,6 +16,7 @@ import TurnstileWidget from './TurnstileWidget.astro';
  * - Turnstile: ปุ่มส่งกดได้เมื่อยืนยันว่าไม่ใช่บอทแล้ว
  * - ส่งด้วย fetch แล้วแสดงข้อความสำเร็จ/error และ error ใต้แต่ละช่อง (ใช้ FormField + Alert)
  *   API ปลายทางต้องตอบตามรูปแบบ formSuccess()/formError() ใน src/lib/security/guard.ts และเรียก guardForm() เสมอ
+ * - ส่งสำเร็จแล้วยิง event "safe-form:success" ที่ <form> (detail = { message, data }) ให้หน้าเว็บทำต่อได้
  * - ข้อความทุกอย่างใส่ด้วย textContent (ไม่แสดง HTML จากเซิร์ฟเวอร์/ผู้ใช้ กติกาข้อ 7)
  */
 interface Props {
@@ -94,6 +95,7 @@ const {
     message?: string;
     fieldErrors?: Record<string, string>;
     redirect?: string;
+    data?: Record<string, string>;
   }
 
   const GENERIC_ERROR = 'ส่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
@@ -197,6 +199,10 @@ const {
         }
         if (form.dataset.resetOnSuccess === 'true') form.reset();
         showBox(successBox, body.message ?? 'ส่งเรียบร้อยแล้ว');
+        // ให้หน้าเว็บทำต่อได้ (เช่น หน้า /free แสดงลิงก์ของฟรี) หน้าที่ฟัง event นี้ต้องตรวจค่าใน data เอง
+        form.dispatchEvent(
+          new CustomEvent('safe-form:success', { detail: { message: body.message ?? '', data: body.data ?? {} } }),
+        );
         successBox?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         return;
       }

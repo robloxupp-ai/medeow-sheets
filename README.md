@@ -65,7 +65,7 @@ scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ
 ## หน้าไฟล์นิ่ง กับ หน้าฝั่งเซิร์ฟเวอร์
 
 - ทุกหน้าเป็น **ไฟล์นิ่ง** (prerender ตอน build) เป็นค่าเริ่มต้น เร็ว ปลอดภัย และไม่กินโควตาฟรีของ Cloudflare
-- หน้าที่ต้องใช้ข้อมูลสด (หน้าสินค้า, `/api/*`, `/checkout/*`, `/order-status`, `/admin/*`)
+- หน้าที่ต้องใช้ข้อมูลสด (หน้าสินค้า, `/api/*`, `/checkout/*`, `/thank-you/*`, `/unsubscribe`, `/admin/*`)
   ให้ใส่บรรทัดนี้ในไฟล์หน้านั้นเอง:
   ```ts
   export const prerender = false;
@@ -91,7 +91,9 @@ scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ
 | `PUBLIC_TURNSTILE_SITE_KEY` | สาธารณะ | กล่องกันบอทในฟอร์ม | Cloudflare → Turnstile (ดูหัวข้อ "ชุดป้องกันฟอร์ม") | Build variables |
 | `TURNSTILE_SECRET_KEY` | **ลับ** | ตรวจผลกล่องกันบอทฝั่งเซิร์ฟเวอร์ | Cloudflare → Turnstile | **Secret** ของ Worker |
 | `IP_HASH_SALT` | **ลับ** | แฮช IP (เก็บแฮชแทน IP จริง) | ข้อความสุ่มยาวๆ สร้างเอง (ดูหัวข้อ "ชุดป้องกันฟอร์ม") | **Secret** ของ Worker |
-| `PROMPTPAY_ID`, `UNSUBSCRIBE_SECRET`, `ALERT_WEBHOOK_URL` | **ลับ** | ใช้ในงานถัดไป | ดูคำอธิบายใน `.env.example` | **Secret** ของ Worker |
+| `PROMPTPAY_ID` | **ลับ** | สร้าง QR พร้อมเพย์มียอด | ดูคำอธิบายใน `.env.example` | **Secret** ของ Worker |
+| `UNSUBSCRIBE_SECRET` | **ลับ** | เซ็นลิงก์ยกเลิกรับข่าวสาร (`src/lib/unsubscribe.ts`) ยาวอย่างน้อย 32 ตัว | ข้อความสุ่ม สร้างแบบเดียวกับ `IP_HASH_SALT` (ใช้ค่าคนละตัว) เปลี่ยนค่าแล้วลิงก์ยกเลิกเก่าทั้งหมดใช้ไม่ได้ | **Secret** ของ Worker (ต้องใส่ก่อน push) |
+| `ALERT_WEBHOOK_URL` | **ลับ** | ใช้ในงานถัดไป | ดูคำอธิบายใน `.env.example` | **Secret** ของ Worker |
 
 > **ระวัง:** ห้ามวาง service_role key ลงในช่อง `PUBLIC_SUPABASE_ANON_KEY` เด็ดขาด
 > (ถ้าวางผิด `npm run build` จะหยุดและเตือน ให้เข้า Supabase เปลี่ยนคีย์ใหม่ทันที)
