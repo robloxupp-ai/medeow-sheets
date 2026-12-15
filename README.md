@@ -316,6 +316,7 @@ Storage: `slips` และ `quote-files` เป็นแบบส่วนตั
 ### เพิ่มแอดมินและล็อกอินหลังบ้าน
 
 วิธีตรวจเงินเข้าและส่งไฟล์ให้ลูกค้าทุกวัน: [docs/ORDER-SOP.md](docs/ORDER-SOP.md)
+สิ่งที่รอทดสอบรวมตอนเว็บเสร็จ: [docs/FINAL-TEST-CHECKLIST.md](docs/FINAL-TEST-CHECKLIST.md)
 
 ทำตามคู่มือ [docs/ADMIN-SETUP.md](docs/ADMIN-SETUP.md) ทีละขั้น (สร้างผู้ใช้, เพิ่มในตาราง admins,
 ตั้งแอปรหัส 6 หลัก, Cloudflare Access และวิธีกู้คืนถ้ามือถือหาย)
