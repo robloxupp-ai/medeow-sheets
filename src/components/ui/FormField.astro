@@ -30,7 +30,7 @@ const errorId = error ? `${id}-error` : undefined;
 const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
 ---
 
-<div class:list={['flex flex-col gap-2', className]}>
+<div class:list={['flex flex-col gap-2', className]} data-form-field>
   <label for={id} class="font-semibold text-text">
     {label}
     {required && <span class="text-accent" aria-hidden="true"> *</span>}

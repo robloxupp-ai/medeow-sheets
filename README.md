@@ -29,6 +29,7 @@
 | `npm run dev` | เปิดเว็บทดสอบบนเครื่อง แก้ไฟล์แล้วหน้าเว็บอัปเดตเอง |
 | `npm run build` | สร้างเว็บฉบับจริงไว้ในโฟลเดอร์ `dist/` (ต้องผ่านทุกครั้งก่อนขึ้นเว็บ) |
 | `npm run preview` | เปิดดูเว็บฉบับที่ build แล้ว (จำลอง Cloudflare Workers บนเครื่อง ต้อง `npm run build` ก่อน) |
+| `npm test` | รันเทสต์ชุดป้องกันฟอร์ม (Vitest) ไม่ต้องต่อเน็ตหรือฐานข้อมูล |
 | `npm run test:rls` | ทดสอบว่าคนทั่วไปอ่าน/แก้ข้อมูลลับใน Supabase ไม่ได้ (ดูหัวข้อ "ฐานข้อมูล Supabase") |
 
 ## โครงสร้างโฟลเดอร์
@@ -44,6 +45,9 @@ public/images/   รูปภาพ
 docs/            เอกสารประกอบ
 src/middleware.ts            ใส่ security headers ให้หน้าที่ทำงานฝั่งเซิร์ฟเวอร์
 src/lib/security-headers.ts  กฎ security headers ทั้งหมด (แก้ที่นี่ที่เดียว)
+src/lib/security/            ชุดป้องกันฟอร์ม (Turnstile, rate limit, zod, ตรวจไฟล์, guardForm)
+src/components/SafeForm.astro ฟอร์มที่มีชุดป้องกันครบ (ใช้กับทุกฟอร์ม)
+tests/                       เทสต์ Vitest (npm test)
 integrations/                โค้ดเสริมตอน build (เขียนไฟล์ _headers, ตรวจคีย์ลับไม่หลุดไปฝั่งเบราว์เซอร์)
 cloudflare.config.ts         ตั้งค่า Worker บน Cloudflare (ชื่อ, compatibility date, binding)
 supabase/migrations/         โครงสร้างฐานข้อมูล (ตาราง, RLS, Storage) แก้ฐานข้อมูลผ่านไฟล์ที่นี่เท่านั้น
@@ -83,8 +87,11 @@ scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ
 | `PUBLIC_SUPABASE_ANON_KEY` | สาธารณะ | อ่านสินค้า/ค่าตั้งค่าสาธารณะ (RLS คุมสิทธิ์) | Supabase → Project Settings → API Keys → **anon / publishable** | Build variables |
 | `SUPABASE_SERVICE_ROLE_KEY` | **ลับ** | ข้าม RLS ได้ทั้งหมด ใช้สร้างออร์เดอร์ ฯลฯ | Supabase → Project Settings → API Keys → **service_role / secret** | **Secret** ของ Worker |
 | `PUBLIC_CONTACT_EMAIL` | สาธารณะ | อีเมลร้านท้ายเว็บ | อีเมลของร้าน | Build variables |
-| `PUBLIC_TURNSTILE_SITE_KEY` | สาธารณะ | กันบอทในฟอร์ม (งานถัดไป) | Cloudflare → Turnstile | Build variables |
-| `TURNSTILE_SECRET_KEY`, `PROMPTPAY_ID`, `IP_HASH_SALT`, `UNSUBSCRIBE_SECRET`, `ALERT_WEBHOOK_URL` | **ลับ** | ใช้ในงานถัดไป | ดูคำอธิบายใน `.env.example` | **Secret** ของ Worker |
+| `SITE_URL` | สาธารณะ | ที่อยู่เว็บจริง ใช้ตรวจว่าฟอร์มส่งมาจากเว็บเราเท่านั้น (กัน CSRF) | เช่น `https://medeow-sheets.roblox-upp.workers.dev` (ไม่มี `/` ท้าย) | Build variables |
+| `PUBLIC_TURNSTILE_SITE_KEY` | สาธารณะ | กล่องกันบอทในฟอร์ม | Cloudflare → Turnstile (ดูหัวข้อ "ชุดป้องกันฟอร์ม") | Build variables |
+| `TURNSTILE_SECRET_KEY` | **ลับ** | ตรวจผลกล่องกันบอทฝั่งเซิร์ฟเวอร์ | Cloudflare → Turnstile | **Secret** ของ Worker |
+| `IP_HASH_SALT` | **ลับ** | แฮช IP (เก็บแฮชแทน IP จริง) | ข้อความสุ่มยาวๆ สร้างเอง (ดูหัวข้อ "ชุดป้องกันฟอร์ม") | **Secret** ของ Worker |
+| `PROMPTPAY_ID`, `UNSUBSCRIBE_SECRET`, `ALERT_WEBHOOK_URL` | **ลับ** | ใช้ในงานถัดไป | ดูคำอธิบายใน `.env.example` | **Secret** ของ Worker |
 
 > **ระวัง:** ห้ามวาง service_role key ลงในช่อง `PUBLIC_SUPABASE_ANON_KEY` เด็ดขาด
 > (ถ้าวางผิด `npm run build` จะหยุดและเตือน ให้เข้า Supabase เปลี่ยนคีย์ใหม่ทันที)
@@ -126,6 +133,82 @@ scripts/test-rls.ts          สคริปต์ทดสอบสิทธิ
 
 **ถ้าเรียก Supabase ไม่สำเร็จ:** ลูกค้าเห็นหน้า "ร้านปิดปรับปรุงชั่วคราว" (สถานะ 503) โดยไม่มีรายละเอียด error
 รายละเอียดอยู่ใน log ของ Worker: Dashboard → Workers & Pages → `medeow-sheets` → **Logs** (ค้นคำว่า `[shop-data]`)
+
+## ชุดป้องกันฟอร์ม
+
+ทุกฟอร์มของเว็บ (สั่งซื้อ, ขอใบเสนอราคา, ของฟรี, เช็กสถานะออร์เดอร์) ต้องใช้ชุดนี้ อยู่ใน `src/lib/security/`
+
+| ไฟล์ | ทำอะไร |
+| --- | --- |
+| `guard.ts` | `guardForm(request, schema, 'FORM_LIMITER')` ตรวจตามลำดับ: POST + Origin ตรงกับ `SITE_URL` → rate limit → ขนาดคำขอ → ช่องดักบอท `website` → Turnstile → zod แล้วคืนข้อมูลที่ผ่านแล้ว + `ipHash` หรือคำตอบ error ภาษาไทย |
+| `turnstile.ts` | ตรวจโทเคนกับ siteverify (ส่ง IP, ตรวจ hostname, รอไม่เกิน 5 วินาที) ถ้า Cloudflare ล่ม = ปฏิเสธ |
+| `rate-limit.ts` | จำกัดจำนวนครั้งต่อ IP (ตอนพัฒนาในเครื่องถ้าไม่มี binding ใช้ตัวนับในหน่วยความจำแทน) |
+| `validate.ts` | schema ที่ใช้ซ้ำ: ชื่อ, อีเมล, ข้อความยาว, วันเวลา, checkbox ยินยอม (ตัดอักขระที่มองไม่เห็นออกทุกช่อง) |
+| `files.ts` | ตรวจไฟล์จากไบต์แรกของไฟล์จริง (JPG/PNG/WebP/PDF) + ขนาด + ตั้งชื่อไฟล์สุ่ม |
+| `config.server.ts` | อ่านค่าลับและ binding (ฝั่งเซิร์ฟเวอร์เท่านั้น) |
+
+หน้าเว็บใช้ `<SafeForm action="/api/...">` ซึ่งมีช่องดักบอท กล่อง Turnstile (ปุ่มส่งกดได้เมื่อยืนยันแล้ว) และกล่องข้อความสำเร็จ/error ให้ครบ
+API ปลายทางต้องเรียก `guardForm()` และตอบด้วย `formSuccess()` / `formError()` ดูตัวอย่างใน `src/pages/api/dev/form-demo.ts`
+(ลองส่งได้ที่ `/styleguide` ตอน `npm run dev` เท่านั้น บนเว็บจริงไม่มีฟอร์มตัวอย่างนี้)
+
+**ตั้งค่าไม่ครบ = ฟอร์มทุกฟอร์มปฏิเสธการส่ง** (ลูกค้าเห็น "ระบบตรวจสอบขัดข้องชั่วคราว") รายละเอียดอยู่ใน Logs ของ Worker (ค้นคำว่า `[form-guard]`)
+
+### 1. สร้าง Turnstile widget (ทำครั้งเดียว)
+
+1. Cloudflare Dashboard → **Turnstile** (เมนูซ้าย หรือค้นคำว่า Turnstile) → **Add widget**
+2. ตั้งชื่อ เช่น `medeow-sheets`
+3. **Hostnames**: ใส่โดเมนเว็บจริง เช่น `medeow-sheets.roblox-upp.workers.dev` (ถ้าซื้อโดเมนเองภายหลัง ให้เพิ่มโดเมนนั้นด้วย)
+   ถ้าอยากลองกล่องจริงบนเครื่องตัวเอง ให้เพิ่ม `localhost` ด้วย
+4. **Widget Mode**: เลือก **Managed** (ลูกค้าส่วนใหญ่ไม่ต้องกดอะไร)
+5. กด **Create** แล้วจะได้ 2 ค่า:
+   - **Site Key** → ใส่เป็น Build variable ชื่อ `PUBLIC_TURNSTILE_SITE_KEY`
+   - **Secret Key** → ใส่เป็น **Secret** ของ Worker ชื่อ `TURNSTILE_SECRET_KEY` (ห้ามใส่ใน Build variables)
+
+**ในเครื่อง** ใช้คีย์ทดสอบของ Cloudflare ได้เลย (ผ่านเสมอ ใช้ได้ทุกโดเมน ไม่ใช่ความลับ):
+`PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA` และ `TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA`
+คีย์ทดสอบใช้บนเว็บจริงไม่ได้ ถ้าเผลอใส่ ฟอร์มจะปฏิเสธทุกคำขอ (ตั้งใจให้เป็นแบบนี้ ไม่งั้นบอทจะผ่านได้หมด)
+
+### 2. สร้าง IP_HASH_SALT
+
+เว็บไม่เก็บ IP จริงของลูกค้า เก็บเป็นแฮช (SHA-256 ของ IP + ค่านี้) แทน สร้างข้อความสุ่มด้วยคำสั่งนี้ใน Terminal:
+
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+```
+
+นำผลไปใส่เป็น **Secret** ของ Worker ชื่อ `IP_HASH_SALT` (บนเว็บจริงใช้ค่าคนละตัวกับใน `.env` ในเครื่อง)
+ถ้าเปลี่ยนค่านี้ภายหลัง แฮช IP ใหม่จะไม่ตรงกับของเก่า (ไม่มีอะไรพัง แค่เทียบกับข้อมูลเก่าไม่ได้)
+
+### 3. ใส่ค่าใน Cloudflare ก่อน push
+
+Dashboard → **Workers & Pages** → `medeow-sheets` → **Settings**
+
+- **Variables and Secrets** → Add → Type **Secret**: `TURNSTILE_SECRET_KEY`, `IP_HASH_SALT`
+- **Build** → **Variables and secrets** → Add: `SITE_URL` (เช่น `https://medeow-sheets.roblox-upp.workers.dev`), `PUBLIC_TURNSTILE_SITE_KEY`
+
+> ⚠️ ต้องใส่ Secret ทั้งสองตัวก่อน push โค้ดที่มี `cloudflare.config.ts` ฉบับนี้ ไม่งั้นขั้น deploy จะล้ม
+> (ถ้าล้มแล้ว ใส่ค่าแล้วกด **Retry build** ได้)
+
+### 4. Rate Limiting binding (ไม่ต้องตั้งในหน้าเว็บ Cloudflare)
+
+ประกาศไว้ใน `cloudflare.config.ts` แล้ว Cloudflare สร้างให้ตอน deploy:
+
+| ชื่อ | จำกัด | ใช้กับ |
+| --- | --- | --- |
+| `FORM_LIMITER` | 5 ครั้ง / 60 วินาที ต่อ IP | ส่งฟอร์ม |
+| `LOOKUP_LIMITER` | 10 ครั้ง / 60 วินาที ต่อ IP | เช็กสถานะออร์เดอร์ |
+| `ADMIN_LIMITER` | 30 ครั้ง / 60 วินาที ต่อ IP | API หลังบ้าน |
+
+- ช่วงเวลาตั้งได้แค่ 10 หรือ 60 วินาที และ Cloudflare นับแยกตามจุดให้บริการ ตัวเลขจึงเป็น**ค่าประมาณ** (หลุดเกินได้เล็กน้อย)
+- `namespace` (1001, 1002, 1003) เป็นเลขที่ตั้งเอง ห้ามซ้ำกับ Worker อื่นในบัญชีเดียวกัน (ซ้ำ = ใช้ตัวนับร่วมกัน)
+- ถ้าแก้ตัวเลข ให้แก้ทั้ง `cloudflare.config.ts` และ `LIMITS` ใน `src/lib/security/rate-limit.ts` แล้วรัน `npm run generate-types`
+- หน้า Dashboard ไม่แสดง binding ชนิดนี้ ดูคำขอที่ถูกจำกัดได้จาก Logs ของ Worker (สถานะ 429)
+
+### ทดสอบ
+
+- `npm test` รันเทสต์ทุกกรณี (ไม่มีโทเคน, Origin ผิด, เกิน rate limit, ช่องดักบอท, ข้อมูลยาวเกิน, อีเมลผิด, ไฟล์ปลอม, siteverify ล่ม, กรณีปกติ)
+- `npm run dev` แล้วเปิด http://localhost:4321/styleguide#safe-form ลองส่งฟอร์มตัวอย่าง
+- **ลิงก์ทดสอบของ branch/PR** (`*-medeow-sheets.roblox-upp.workers.dev`) ส่งฟอร์มไม่ได้ เพราะโดเมนไม่ตรงกับ `SITE_URL` (ตั้งใจให้เป็นแบบนี้)
 
 ## การขึ้นเว็บจริง (Cloudflare Workers)
 

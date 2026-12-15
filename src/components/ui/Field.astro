@@ -41,6 +41,8 @@ const controlClass = [
   'transition duration-150 focus:outline-none focus:ring-2 focus:ring-accent/60',
   'disabled:cursor-not-allowed disabled:opacity-60',
   invalid ? 'border-danger focus:border-danger' : 'border-border hover:border-muted/50 focus:border-accent',
+  // SafeForm ตั้ง aria-invalid เองหลังเซิร์ฟเวอร์ตอบ error จึงต้องเปลี่ยนสีกรอบตาม attribute ด้วย
+  'aria-invalid:border-danger aria-invalid:focus:border-danger',
   className,
 ];
 ---

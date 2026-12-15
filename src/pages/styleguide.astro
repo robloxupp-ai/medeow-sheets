@@ -19,6 +19,7 @@ import ProductShelf from '../components/ui/ProductShelf.astro';
 import Section from '../components/ui/Section.astro';
 import StepList from '../components/ui/StepList.astro';
 import ProductCard from '../components/ProductCard.astro';
+import SafeForm from '../components/SafeForm.astro';
 import { colors, type ColorToken } from '../config/design-tokens';
 import { contrastRatio, mix, wcagLevel } from '../lib/contrast';
 import { setShopPageCache } from '../lib/cache';
@@ -525,6 +526,39 @@ const layoutParts = [
           </div>
         </Card>
       </Section>
+
+      {
+        // ตัวอย่างฟอร์มที่ส่งจริง แสดงเฉพาะตอน npm run dev (API /api/dev/form-demo ตอบ 404 บนเว็บจริง)
+        import.meta.env.DEV && (
+          <Section
+            id="safe-form"
+            kicker="SafeForm · dev only"
+            title="ฟอร์มที่มีชุดป้องกัน"
+            description="ช่องดักบอท + Turnstile + rate limit + zod ส่งไปที่ /api/dev/form-demo (ไม่บันทึกอะไร)"
+            tone="surface"
+          >
+            <Card class="max-w-2xl">
+              <SafeForm action="/api/dev/form-demo" submitLabel="ทดลองส่ง" turnstileAction="demo" id="demo-form">
+                <FormField label="ชื่อ" name="name" id="demo-name" autocomplete="name" required maxlength={100} />
+                <FormField
+                  label="อีเมล"
+                  name="email"
+                  id="demo-email"
+                  type="email"
+                  inputmode="email"
+                  autocomplete="email"
+                  required
+                />
+                <FormField label="ข้อความ" name="message" id="demo-message" as="textarea" optional />
+                <label class="flex items-start gap-3">
+                  <input type="checkbox" name="consent" class="mt-1 size-5 accent-accent" required />
+                  <span>ยอมรับนโยบายความเป็นส่วนตัว</span>
+                </label>
+              </SafeForm>
+            </Card>
+          </Section>
+        )
+      }
 
       <Section
         id="layout"

@@ -1,0 +1,134 @@
+---
+import Alert from './ui/Alert.astro';
+
+/**
+ * กล่องยืนยันว่าไม่ใช่บอท (Cloudflare Turnstile) วางไว้ใน <form>
+ *
+ * - Site key อ่านจาก PUBLIC_TURNSTILE_SITE_KEY (ค่าสาธารณะ ฝังตอน build)
+ * - ปุ่ม submit ในฟอร์มเดียวกันถูกปิดไว้ จนกว่าจะได้โทเคน (และปิดอีกครั้งเมื่อโทเคนหมดอายุ)
+ * - โทเคนอยู่ในช่องซ่อนชื่อ cf-turnstile-response ซึ่ง Turnstile ใส่ให้เอง
+ * - โทเคนใช้ได้ครั้งเดียว: ส่ง event "turnstile:reset" ที่ฟอร์มเพื่อขอโทเคนใหม่ (SafeForm ทำให้หลังส่งทุกครั้ง)
+ * - สคริปต์เป็นไฟล์แยก (CSP ไม่อนุญาต inline) และโหลด api.js จาก challenges.cloudflare.com (อนุญาตใน CSP แล้ว)
+ * ฝั่งเซิร์ฟเวอร์ต้องตรวจโทเคนด้วย guardForm() เสมอ กล่องนี้อย่างเดียวกันบอทไม่ได้
+ */
+interface Props {
+  /** ชื่อการกระทำ (a-z, 0-9, _ , - ไม่เกิน 32 ตัว) ใช้ให้ตรงกับ turnstileAction ใน guardForm */
+  action?: string;
+  class?: string;
+}
+
+const { action, class: className } = Astro.props;
+const siteKey = (import.meta.env.PUBLIC_TURNSTILE_SITE_KEY ?? '').trim();
+const safeAction = action && /^[A-Za-z0-9_-]{1,32}$/.test(action) ? action : undefined;
+---
+
+{
+  siteKey ? (
+    <div class:list={['turnstile', className]} data-turnstile>
+      <div
+        class="turnstile__box"
+        data-turnstile-box
+        data-sitekey={siteKey}
+        data-action={safeAction}
+      />
+      <p class="text-sm text-muted" data-turnstile-status aria-live="polite">
+        กำลังตรวจสอบว่าคุณไม่ใช่บอท…
+      </p>
+    </div>
+  ) : (
+    <Alert variant="warning" title="TODO: ยังไม่ได้ตั้งค่า Turnstile" class={className}>
+      ใส่ PUBLIC_TURNSTILE_SITE_KEY แล้ว build ใหม่ ระหว่างนี้ส่งฟอร์มไม่ได้
+    </Alert>
+  )
+}
+
+<script>
+  type TurnstileApi = {
+    render: (el: HTMLElement, options: Record<string, unknown>) => string;
+    reset: (id: string) => void;
+  };
+  type TurnstileWindow = Window & { turnstile?: TurnstileApi };
+
+  const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  let apiPromise: Promise<TurnstileApi> | null = null;
+
+  /** โหลด api.js ครั้งเดียวต่อหน้า */
+  function loadApi(): Promise<TurnstileApi> {
+    const w = window as TurnstileWindow;
+    if (w.turnstile) return Promise.resolve(w.turnstile);
+    if (apiPromise) return apiPromise;
+    apiPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = SCRIPT_SRC;
+      script.async = true;
+      script.addEventListener('load', () =>
+        w.turnstile ? resolve(w.turnstile) : reject(new Error('turnstile missing')),
+      );
+      script.addEventListener('error', () => reject(new Error('turnstile load failed')));
+      document.head.append(script);
+    });
+    return apiPromise;
+  }
+
+  function setup(widget: HTMLElement) {
+    const box = widget.querySelector<HTMLElement>('[data-turnstile-box]');
+    const status = widget.querySelector<HTMLElement>('[data-turnstile-status]');
+    const form = widget.closest('form');
+    if (!box || !form) return;
+
+    const submits = () =>
+      Array.from(form.querySelectorAll<HTMLButtonElement>('button[type="submit"], [data-turnstile-submit]'));
+    const setReady = (ready: boolean, message: string) => {
+      form.dataset.turnstileReady = ready ? 'true' : 'false';
+      // ระหว่างกำลังส่ง SafeForm คุมปุ่มเอง
+      if (form.dataset.submitting !== 'true') submits().forEach((b) => (b.disabled = !ready));
+      if (status) status.textContent = message;
+    };
+
+    setReady(false, 'กำลังตรวจสอบว่าคุณไม่ใช่บอท…');
+
+    loadApi()
+      .then((api) => {
+        const id = api.render(box, {
+          sitekey: box.dataset.sitekey,
+          action: box.dataset.action || undefined,
+          language: 'th',
+          theme: 'dark',
+          // flexible กว้างขั้นต่ำ 300px จอแคบกว่านั้น (เช่น 320px) ใช้แบบ compact ไม่ให้ล้นจอ
+          size: box.clientWidth >= 300 ? 'flexible' : 'compact',
+          callback: () => setReady(true, 'ยืนยันแล้ว กดส่งได้เลย'),
+          'expired-callback': () => {
+            setReady(false, 'การยืนยันหมดอายุ กำลังตรวจสอบใหม่…');
+            api.reset(id);
+          },
+          'timeout-callback': () => setReady(false, 'หมดเวลา กรุณากดยืนยันอีกครั้ง'),
+          'error-callback': () => {
+            setReady(false, 'ตรวจสอบไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองใหม่');
+            // คืน true = จัดการ error เองแล้ว (Turnstile จะไม่โยน error ใน console)
+            return true;
+          },
+        });
+        form.addEventListener('turnstile:reset', () => {
+          setReady(false, 'กำลังตรวจสอบว่าคุณไม่ใช่บอท…');
+          api.reset(id);
+        });
+      })
+      .catch(() => {
+        setReady(false, 'โหลดตัวตรวจสอบไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วรีเฟรชหน้า');
+      });
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-turnstile]').forEach(setup);
+</script>
+
+<style>
+  .turnstile {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  /* จองพื้นที่ไว้ก่อน widget โหลด หน้าจะได้ไม่กระตุก (widget สูง 65px) */
+  .turnstile__box {
+    min-height: 65px;
+  }
+</style>

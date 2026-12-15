@@ -1,0 +1,226 @@
+---
+import Alert from './ui/Alert.astro';
+import Button from './ui/Button.astro';
+import TurnstileWidget from './TurnstileWidget.astro';
+
+/**
+ * ฟอร์มที่มีชุดป้องกันครบ ใช้กับทุกฟอร์มของเว็บ
+ *
+ *   <SafeForm action="/api/quote" submitLabel="ส่งคำขอใบเสนอราคา" turnstileAction="quote">
+ *     <FormField label="ชื่อ" name="name" required maxlength={100} />
+ *     ...
+ *   </SafeForm>
+ *
+ * - ช่องดักบอทชื่อ "website": คนมองไม่เห็น (ซ่อนด้วย CSS + aria-hidden, tabindex=-1, autocomplete=off)
+ *   บอทที่กรอกทุกช่องจะกรอกช่องนี้ แล้วเซิร์ฟเวอร์ตอบสำเร็จปลอมๆ โดยไม่บันทึก
+ * - Turnstile: ปุ่มส่งกดได้เมื่อยืนยันว่าไม่ใช่บอทแล้ว
+ * - ส่งด้วย fetch แล้วแสดงข้อความสำเร็จ/error และ error ใต้แต่ละช่อง (ใช้ FormField + Alert)
+ *   API ปลายทางต้องตอบตามรูปแบบ formSuccess()/formError() ใน src/lib/security/guard.ts และเรียก guardForm() เสมอ
+ * - ข้อความทุกอย่างใส่ด้วย textContent (ไม่แสดง HTML จากเซิร์ฟเวอร์/ผู้ใช้ กติกาข้อ 7)
+ */
+interface Props {
+  /** ที่อยู่ API ที่รับฟอร์ม (ในเว็บเดียวกัน เช่น /api/quote) */
+  action: string;
+  submitLabel?: string;
+  /** ใส่ multipart/form-data เมื่อมีช่องแนบไฟล์ */
+  enctype?: 'application/x-www-form-urlencoded' | 'multipart/form-data';
+  /** ตรงกับ turnstileAction ใน guardForm (ไม่ใส่ก็ได้) */
+  turnstileAction?: string;
+  /** หัวข้อกล่องสำเร็จ */
+  successTitle?: string;
+  /** true = ล้างช่องกรอกหลังส่งสำเร็จ */
+  resetOnSuccess?: boolean;
+  id?: string;
+  class?: string;
+}
+
+const {
+  action,
+  submitLabel = 'ส่งข้อมูล',
+  enctype = 'application/x-www-form-urlencoded',
+  turnstileAction,
+  successTitle = 'ส่งเรียบร้อยแล้ว',
+  resetOnSuccess = true,
+  id = 'safe-form',
+  class: className,
+} = Astro.props;
+---
+
+<form
+  id={id}
+  method="post"
+  action={action}
+  enctype={enctype}
+  class:list={['safe-form flex flex-col gap-5', className]}
+  data-safe-form
+  data-reset-on-success={resetOnSuccess ? 'true' : 'false'}
+>
+  <noscript>
+    <Alert variant="warning" title="ฟอร์มนี้ต้องเปิด JavaScript">
+      ระบบกันบอทต้องใช้ JavaScript กรุณาเปิด JavaScript ในเบราว์เซอร์ แล้วรีเฟรชหน้า
+    </Alert>
+  </noscript>
+
+  <div hidden data-form-error>
+    <Alert variant="danger" title="ส่งไม่สำเร็จ">
+      <span data-form-message></span>
+    </Alert>
+  </div>
+
+  <slot />
+
+  <!-- ช่องดักบอท: คนจริงมองไม่เห็นและกด Tab ไปไม่ถึง ห้ามลบ -->
+  <div class="safe-form__trap" aria-hidden="true">
+    <label for={`${id}-website`}>เว็บไซต์ (ไม่ต้องกรอก)</label>
+    <input type="text" id={`${id}-website`} name="website" value="" tabindex="-1" autocomplete="off" />
+  </div>
+
+  <TurnstileWidget action={turnstileAction} />
+
+  <Button type="submit" size="lg" disabled class="w-full sm:w-auto sm:self-start" data-turnstile-submit>
+    <span data-submit-label>{submitLabel}</span>
+  </Button>
+
+  <div hidden data-form-success>
+    <Alert variant="success" title={successTitle}>
+      <span data-form-message></span>
+    </Alert>
+  </div>
+</form>
+
+<script>
+  interface FormResponseBody {
+    ok?: boolean;
+    message?: string;
+    fieldErrors?: Record<string, string>;
+    redirect?: string;
+  }
+
+  const GENERIC_ERROR = 'ส่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
+  const NETWORK_ERROR = 'เชื่อมต่อไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่';
+
+  function setup(form: HTMLFormElement) {
+    const errorBox = form.querySelector<HTMLElement>('[data-form-error]');
+    const successBox = form.querySelector<HTMLElement>('[data-form-success]');
+    const submit = form.querySelector<HTMLButtonElement>('[data-turnstile-submit]');
+    const submitLabel = submit?.querySelector<HTMLElement>('[data-submit-label]');
+    const originalLabel = submitLabel?.textContent ?? '';
+
+    const showBox = (box: HTMLElement | null, message: string) => {
+      if (!box) return;
+      box.hidden = false;
+      const text = box.querySelector<HTMLElement>('[data-form-message]');
+      if (text) text.textContent = message;
+    };
+
+    const clearMessages = () => {
+      if (errorBox) errorBox.hidden = true;
+      if (successBox) successBox.hidden = true;
+      form.querySelectorAll('[data-field-error]').forEach((el) => el.remove());
+      form.querySelectorAll<HTMLElement>('[data-invalid-by-server]').forEach((el) => {
+        el.removeAttribute('aria-invalid');
+        el.removeAttribute('data-invalid-by-server');
+        const ids = (el.getAttribute('aria-describedby') ?? '')
+          .split(' ')
+          .filter((value) => value && !value.endsWith('-server-error'));
+        if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+        else el.removeAttribute('aria-describedby');
+      });
+    };
+
+    const showFieldErrors = (errors: Record<string, string>) => {
+      let first: HTMLElement | null = null;
+      for (const [name, message] of Object.entries(errors)) {
+        const control = form.elements.namedItem(name);
+        const el = control instanceof RadioNodeList ? (control[0] as HTMLElement | undefined) : control;
+        if (!(el instanceof HTMLElement) || !el.id) continue;
+        const errorId = `${el.id}-server-error`;
+        const p = document.createElement('p');
+        p.id = errorId;
+        p.dataset.fieldError = '';
+        p.className = 'flex items-start gap-2 font-semibold text-danger';
+        const mark = document.createElement('span');
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = '!';
+        p.append(mark, document.createTextNode(message));
+        const wrapper = el.closest('[data-form-field]') ?? el.parentElement;
+        wrapper?.append(p);
+        el.setAttribute('aria-invalid', 'true');
+        el.dataset.invalidByServer = '';
+        el.setAttribute('aria-describedby', [el.getAttribute('aria-describedby'), errorId].filter(Boolean).join(' '));
+        first ??= el;
+      }
+      first?.focus();
+    };
+
+    const setSubmitting = (submitting: boolean) => {
+      form.dataset.submitting = submitting ? 'true' : 'false';
+      form.setAttribute('aria-busy', submitting ? 'true' : 'false');
+      if (submit) submit.disabled = submitting || form.dataset.turnstileReady !== 'true';
+      if (submitLabel) submitLabel.textContent = submitting ? 'กำลังส่ง…' : originalLabel;
+    };
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (form.dataset.submitting === 'true') return;
+      if (!form.reportValidity()) return;
+
+      clearMessages();
+      setSubmitting(true);
+
+      let body: FormResponseBody = {};
+      let ok = false;
+      try {
+        // ใช้ getAttribute เพราะ form.action จะกลายเป็นช่องกรอก ถ้าฟอร์มมีช่องชื่อ "action"
+        const response = await fetch(form.getAttribute('action') ?? '', {
+          method: 'POST',
+          body: new FormData(form),
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        });
+        body = (await response.json().catch(() => ({}))) as FormResponseBody;
+        ok = response.ok && body.ok === true;
+        if (!ok && !body.message) body.message = GENERIC_ERROR;
+      } catch {
+        body = { message: NETWORK_ERROR };
+      }
+
+      setSubmitting(false);
+      // โทเคน Turnstile ใช้ได้ครั้งเดียว ขอใหม่ทุกครั้งหลังส่ง (ทั้งสำเร็จและไม่สำเร็จ)
+      form.dispatchEvent(new CustomEvent('turnstile:reset'));
+
+      if (ok) {
+        const redirect = body.redirect;
+        if (redirect && redirect.startsWith('/') && !redirect.startsWith('//')) {
+          window.location.assign(redirect);
+          return;
+        }
+        if (form.dataset.resetOnSuccess === 'true') form.reset();
+        showBox(successBox, body.message ?? 'ส่งเรียบร้อยแล้ว');
+        successBox?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
+
+      showBox(errorBox, body.message ?? GENERIC_ERROR);
+      if (body.fieldErrors && Object.keys(body.fieldErrors).length > 0) {
+        showFieldErrors(body.fieldErrors);
+      } else {
+        errorBox?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    });
+  }
+
+  document.querySelectorAll<HTMLFormElement>('form[data-safe-form]').forEach(setup);
+</script>
+
+<style>
+  /* ซ่อนช่องดักบอทจากคน แต่ไม่ใช้ display:none (บอทบางตัวข้ามช่องที่ display:none) */
+  .safe-form__trap {
+    position: absolute;
+    left: -10000px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+</style>

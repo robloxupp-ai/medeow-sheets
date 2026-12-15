@@ -14,9 +14,14 @@ const { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY } = loadEnv(mode, process.
 // ค่าลับตัวนี้อ่านมา "เพื่อค้นหาว่าไม่หลุดไปในไฟล์ฝั่งเบราว์เซอร์" เท่านั้น ไม่ถูกส่งต่อไปที่ไหน
 // (บน Cloudflare ไม่มีค่านี้ตอน build ก็ไม่เป็นไร ตัวตรวจจะค้นแค่คำว่า service_role)
 const { SUPABASE_SERVICE_ROLE_KEY } = loadEnv(mode, process.cwd(), 'SUPABASE_SERVICE_ROLE_KEY');
+// ที่อยู่เว็บจริง (ค่าสาธารณะ) ฝังตอน build เป็น import.meta.env.SITE ใช้ตรวจ Origin ของฟอร์ม (กัน CSRF)
+// บน Cloudflare ใส่เป็น Build variable ชื่อ SITE_URL
+const { SITE_URL } = loadEnv(mode, process.cwd(), 'SITE_URL');
 
 // https://astro.build/config
 export default defineConfig({
+  site: SITE_URL?.trim() || undefined,
+
   // output เริ่มต้น 'static' = ทุกหน้า prerender เป็นไฟล์นิ่ง
   // หน้าที่ต้องทำงานฝั่งเซิร์ฟเวอร์ให้ใส่ `export const prerender = false` ในไฟล์นั้นเอง
   output: 'static',

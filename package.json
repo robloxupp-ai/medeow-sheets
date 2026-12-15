@@ -11,7 +11,8 @@
     "preview": "astro preview",
     "astro": "astro",
     "generate-types": "cf workers types",
-    "test:rls": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-rls.ts"
+    "test:rls": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-rls.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^15.0.0",
@@ -23,5 +24,8 @@
     "cf": "^1.1.0",
     "tailwindcss": "^4.3.5",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
   }
 }
