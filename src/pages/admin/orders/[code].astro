@@ -86,7 +86,7 @@ const orderInfo = order
   : null;
 const siteOrigin = getSecurityConfig().siteOrigin ?? Astro.url.origin;
 
-const missingLinks = deliveryItems.filter((item) => !item.url).map((item) => item.name);
+const missingLinks = deliveryItems.filter((item) => !item.url);
 const deliveryReady = order?.status === 'verified' && !deliveryLoadFailed && deliveryItems.length > 0 && missingLinks.length === 0;
 const deliveryDraft: EmailDraft | null =
   orderInfo && order?.status === 'verified' && !deliveryLoadFailed && deliveryItems.length > 0
@@ -333,7 +333,22 @@ const rejectOptions = Object.entries(REJECT_REASONS).map(([value, label]) => ({ 
               )}
               {missingLinks.length > 0 && (
                 <Alert variant="warning" title="ยังไม่มีลิงก์ทำสำเนา">
-                  สินค้าเหล่านี้ยังไม่ได้ใส่ลิงก์ทำสำเนาในหลังบ้าน: {missingLinks.join(', ')} (TODO: ใส่ลิงก์ในเมนูสินค้า งานที่ 14)
+                  {missingLinks.length === deliveryItems.length && deliveryItems.length === 1
+                    ? 'สินค้านี้ยังไม่ได้ใส่ลิงก์ทำสำเนา ใส่ลิงก์ก่อนแล้วรีเฟรชหน้านี้:'
+                    : `ชุดรวมต้องส่งลิงก์ครบทุกชิ้น ยังขาด ${missingLinks.length} จาก ${deliveryItems.length} ชิ้น ใส่ลิงก์ก่อนแล้วรีเฟรชหน้านี้:`}
+                  <ul class="mt-2 list-disc pl-5">
+                    {missingLinks.map((item) => (
+                      <li>
+                        {item.productId ? (
+                          <a href={`/admin/products/${item.productId}#secret`} class="font-semibold underline underline-offset-4">
+                            {item.name}
+                          </a>
+                        ) : (
+                          <span>{item.name} (ไม่พบสินค้านี้ เอาออกจากชุดรวมหรือสร้างใหม่)</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </Alert>
               )}
 

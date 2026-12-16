@@ -22,6 +22,8 @@ import {
 } from '../src/lib/admin/products/repository.server';
 import { createProductFormSchema, isAllowedImageUrl, productImageBase } from '../src/lib/admin/products/schemas';
 import { moveProduct, saveProduct, saveProductSecret } from '../src/lib/admin/products/service';
+import { getDeliveryItems } from '../src/lib/admin/orders/repository.server';
+import { deliveryEmail } from '../src/lib/admin/orders/email-templates';
 import { createSettingsRepository } from '../src/lib/admin/settings/repository.server';
 import { saveSettings, toShopSettings } from '../src/lib/admin/settings/service';
 import { settingsFormSchema } from '../src/lib/admin/settings/schemas';
@@ -249,6 +251,36 @@ describe.skipIf(!configured)('หลังบ้านสินค้า/ตั�
     const audits = await service.from('audit_log').select('action, detail').eq('target_id', ids.a);
     expect(audits.data?.map((r) => r.action)).toContain('admin.product.secret');
     expect(JSON.stringify(audits.data)).not.toContain(`TEST${runId}`);
+  });
+
+  it('ชุดรวม: ขั้นส่งไฟล์ดึงลิงก์ทำสำเนาของทุกชิ้นใน bundle_items (ขาดชิ้นไหนบอกชิ้นนั้น)', async () => {
+    // ตอนนี้มีลิงก์แค่ชิ้น a (จากเทสต์ก่อนหน้า) ชิ้น b ยังไม่มี
+    const partial = await getDeliveryItems(admin, ids.set);
+    expect(partial.map((i) => i.productId)).toEqual([ids.a, ids.b]);
+    expect(partial.map((i) => i.url)).toEqual([secretUrl, null]);
+
+    const urlB = `https://docs.google.com/spreadsheets/d/TEST${runId}SECRETbbbbbbbb/copy`;
+    await saveProductSecret(createAdminProductRepository(admin), ids.b, urlB);
+    const full = await getDeliveryItems(admin, ids.set);
+    expect(full.map((i) => i.url)).toEqual([secretUrl, urlB]);
+
+    const draft = deliveryEmail(
+      { customerName: 'ทดสอบ', customerEmail: fixtureEmail, productName: 'ทดสอบชุดรวม', code: 'MS-TEST2' },
+      full.map((i) => ({ name: i.name, url: i.url! })),
+      'https://example.com/how-to-get',
+    );
+    expect(draft.body).toContain(secretUrl);
+    expect(draft.body).toContain(urlB);
+  });
+
+  it('ชุดรวมจริง bundle-office-3: ขั้นส่งไฟล์เห็นสินค้าครบ 3 ชิ้น (อ่านอย่างเดียว)', async () => {
+    const real = await service.from('products').select('id, bundle_items').eq('slug', 'bundle-office-3').maybeSingle();
+    if (!real.data) return; // ยังไม่มีชุดนี้ในฐานข้อมูล
+    const items = await getDeliveryItems(admin, real.data.id as string);
+    expect(items).toHaveLength((real.data.bundle_items as string[]).length);
+    expect(items).toHaveLength(3);
+    expect(items.every((i) => i.productId !== null)).toBe(true);
+    console.info('bundle-office-3: มีลิงก์ทำสำเนาแล้ว', items.filter((i) => i.url).length, 'จาก', items.length, 'ชิ้น');
   });
 
   it('อัปโหลดรูป: เข้า bucket product-images ด้วย session แอดมิน เปิดได้จากที่อยู่ public และผ่านตัวตรวจที่อยู่รูป', async () => {

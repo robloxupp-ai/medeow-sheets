@@ -491,3 +491,41 @@ describe('ชุดรวม: ประหยัดเท่าไร', () => {
     expect(bundleSavings(60000, [19900, 19900]).moreExpensive).toBe(true);
   });
 });
+
+/* ------------------------------------------------------------------------- */
+
+import { announcementLines, SHOP_CLOSED_MESSAGE } from '../../src/lib/products';
+import { deliveryEmail } from '../../src/lib/admin/orders/email-templates';
+
+describe('แถบประกาศ + ปิดรับออร์เดอร์', () => {
+  it('เปิดร้านและไม่มีประกาศ = ไม่มีแถบ', () => {
+    expect(announcementLines({ shopOpen: true, announcement: null })).toEqual([]);
+  });
+  it('ปิดรับออร์เดอร์ = มีแถบปิดรับชั่วคราวเองแม้ไม่ได้พิมพ์ประกาศ', () => {
+    expect(announcementLines({ shopOpen: false, announcement: null })).toEqual([SHOP_CLOSED_MESSAGE]);
+  });
+  it('ปิดร้าน + มีประกาศ = แสดงทั้งสองบรรทัด', () => {
+    expect(announcementLines({ shopOpen: false, announcement: 'หยุด 1 ม.ค.' })).toEqual([SHOP_CLOSED_MESSAGE, 'หยุด 1 ม.ค.']);
+  });
+});
+
+describe('อีเมลส่งไฟล์ชุดรวม', () => {
+  it('ใส่ลิงก์ทำสำเนาครบทุกชิ้นในชุด ตามลำดับ', () => {
+    const links = [
+      { name: 'รายงานประจำสัปดาห์', url: 'https://docs.google.com/spreadsheets/d/AAA/copy' },
+      { name: 'ติดตามงานทีม', url: 'https://docs.google.com/spreadsheets/d/BBB/copy' },
+      { name: 'สรุปวันลาและ OT', url: 'https://docs.google.com/spreadsheets/d/CCC/copy' },
+    ];
+    const draft = deliveryEmail(
+      { customerName: 'ทดสอบ', customerEmail: 'a@example.com', productName: 'ชุดรวม 3 ชิ้น', code: 'MS-ABCDE' },
+      links,
+      'https://example.com/how-to-get',
+    );
+    const body = draft.body;
+    expect(body).toContain('ทั้งชุด');
+    for (const link of links) expect(body).toContain(link.url);
+    expect(body.indexOf('AAA')).toBeLessThan(body.indexOf('BBB'));
+    expect(body.indexOf('BBB')).toBeLessThan(body.indexOf('CCC'));
+    expect(body).toContain('3. สรุปวันลาและ OT');
+  });
+});

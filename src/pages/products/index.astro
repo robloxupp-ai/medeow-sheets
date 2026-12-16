@@ -66,7 +66,7 @@ const headings: Record<ProductFilterKey, { title: string; description: string; e
   title={`${headings[active].title} | Medeow Sheets`}
   description={headings[active].description}
 >
-  <AnnouncementBar message={settings.announcement} />
+  <AnnouncementBar settings={settings} />
   <Navbar />
 
   <main id="main">

@@ -16,6 +16,7 @@ import Container from '../../components/ui/Container.astro';
 import FormField from '../../components/ui/FormField.astro';
 import Footer from '../../components/ui/Footer.astro';
 import Navbar from '../../components/ui/Navbar.astro';
+import AnnouncementBar from '../../components/AnnouncementBar.astro';
 import StepList from '../../components/ui/StepList.astro';
 import { NO_STORE_CACHE_CONTROL } from '../../lib/cache';
 import { formatBaht, getProductBySlug, getPublicSettings, loadShopData } from '../../lib/products';
@@ -55,6 +56,7 @@ const steps = [
   description={`สั่งซื้อ ${product.name} จ่ายผ่าน QR พร้อมเพย์`}
   noindex
 >
+  <AnnouncementBar settings={settings} />
   <Navbar currentPath="/products" />
 
   <main id="main" class="section--glow relative py-8 sm:py-12">

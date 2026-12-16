@@ -228,6 +228,8 @@ export async function createSlipUrl(supabase: SupabaseClient, slipPath: string):
  * ------------------------------------------------------------------------- */
 
 export interface DeliveryItem {
+  /** id ของสินค้า (ชิ้นในชุดที่หาไม่พบ = null) ใช้ทำลิงก์ไปหน้าแก้สินค้า */
+  productId: string | null;
   name: string;
   /** null = ยังไม่ได้ใส่ลิงก์ของสินค้านี้ในหลังบ้าน */
   url: string | null;
@@ -274,6 +276,7 @@ export async function getDeliveryItems(supabase: SupabaseClient, productId: stri
   const secrets = z.array(z.object({ product_id: z.string(), copy_url: z.string() })).parse(secretData ?? []);
 
   return items.map((item) => ({
+    productId: item.id || null,
     name: item.name,
     url: secrets.find((s) => s.product_id === item.id)?.copy_url ?? null,
   }));

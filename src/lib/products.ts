@@ -368,6 +368,21 @@ const loadPublicSettings = memoize(PRODUCTS_TTL_MS, async (): Promise<PublicSett
   };
 });
 
+/** ข้อความในแถบประกาศเมื่อปิดรับออร์เดอร์ (แสดงเองอัตโนมัติ ไม่ต้องพิมพ์ในหลังบ้าน) */
+export const SHOP_CLOSED_MESSAGE = 'ร้านปิดรับออร์เดอร์ชั่วคราว ดูสินค้าได้ตามปกติ กลับมาสั่งซื้อได้ภายหลัง';
+
+/**
+ * บรรทัดในแถบประกาศบนสุดของหน้า
+ * - ปิดรับออร์เดอร์ → มีบรรทัด "ปิดรับออร์เดอร์ชั่วคราว" เสมอ (แม้ไม่ได้พิมพ์ประกาศไว้)
+ * - มีข้อความประกาศ → แสดงต่อจากนั้น
+ */
+export function announcementLines(settings: Pick<PublicSettings, 'shopOpen' | 'announcement'>): string[] {
+  const lines: string[] = [];
+  if (!settings.shopOpen) lines.push(SHOP_CLOSED_MESSAGE);
+  if (settings.announcement) lines.push(settings.announcement);
+  return lines;
+}
+
 /** shop_open, announcement, delivery_promise */
 export async function getPublicSettings(): Promise<PublicSettings> {
   return loadPublicSettings();

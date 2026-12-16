@@ -111,7 +111,7 @@ const isBundle = product.type === 'bundle';
 ---
 
 <BaseLayout title={`${product.name} | Medeow Sheets`} description={productMetaDescription(product)}>
-  <AnnouncementBar message={settings.announcement} />
+  <AnnouncementBar settings={settings} />
   <Navbar currentPath="/products" />
 
   <main id="main" class="product-page">

@@ -1,21 +1,27 @@
 ---
 /**
- * แถบประกาศสีส้มบนสุดของหน้า (ข้อความจาก settings.announcement ในหลังบ้าน)
- * ไม่มีข้อความ = ไม่แสดงอะไร / ข้อความแสดงแบบ escape ปกติ (ห้ามใช้ set:html กติกาข้อ 7)
+ * แถบประกาศสีส้มบนสุดของหน้า
+ * - ปิดรับออร์เดอร์ (settings.shop_open = false) → แสดง "ร้านปิดรับออร์เดอร์ชั่วคราว" อัตโนมัติ
+ * - ข้อความจาก settings.announcement ในหลังบ้าน (ว่าง = ไม่แสดงบรรทัดนี้)
+ * ไม่มีทั้งสองอย่าง = ไม่แสดงอะไร / ข้อความแสดงแบบ escape ปกติ (ห้ามใช้ set:html กติกาข้อ 7)
  */
+import { announcementLines, type PublicSettings } from '../lib/products';
+
 interface Props {
-  message: string | null;
+  settings: Pick<PublicSettings, 'shopOpen' | 'announcement'>;
 }
 
-const { message } = Astro.props;
+const lines = announcementLines(Astro.props.settings);
 ---
 
 {
-  message && (
-    <div class="bg-accent text-on-accent">
-      <p class="mx-auto max-w-6xl px-5 py-2 text-center text-sm font-semibold sm:px-8 sm:py-2.5 sm:text-base">
-        {message}
-      </p>
+  lines.length > 0 && (
+    <div class="bg-accent text-on-accent" role="status">
+      <div class="mx-auto flex max-w-6xl flex-col gap-0.5 px-5 py-2 text-center text-sm font-semibold sm:px-8 sm:py-2.5 sm:text-base">
+        {lines.map((line) => (
+          <p>{line}</p>
+        ))}
+      </div>
     </div>
   )
 }
