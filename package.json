@@ -13,8 +13,9 @@
     "generate-types": "cf workers types",
     "test:rls": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-rls.ts",
     "test:admin": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning scripts/test-admin-auth.ts",
-    "test:admin-orders": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --config vitest.live.config.ts",
-    "test": "vitest run"
+    "test:admin-orders": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --config vitest.live.config.ts scripts/admin-orders.live.test.ts",
+    "test": "vitest run",
+    "test:admin-products": "node --env-file-if-exists=.env node_modules/vitest/vitest.mjs run --config vitest.live.config.ts scripts/admin-products.live.test.ts"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^15.0.0",

@@ -17,6 +17,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getServiceSupabase } from '../supabase/service.server';
 import { FAILED_ATTEMPT_ACTIONS, maskEmail, type FailedAttemptAction } from './login';
+import type { JsonValue } from './audit-diff';
 
 /** admin_id ของความพยายามที่ไม่รู้ว่าเป็นใคร (เช่น อีเมลไม่มีในระบบ) คอลัมน์นี้ห้ามว่าง */
 export const UNKNOWN_ADMIN_ID = '00000000-0000-0000-0000-000000000000';
@@ -57,11 +58,14 @@ export async function countRecentFailures(ipHash: string, sinceIso: string): Pro
   return count ?? 0;
 }
 
-/** บันทึกการกระทำของแอดมิน (ต้องเป็น session aal2 ของแอดมิน) */
+/**
+ * บันทึกการกระทำของแอดมิน (ต้องเป็น session aal2 ของแอดมิน)
+ * detail เก็บเป็น jsonb (ฐานข้อมูลจำกัด 10,000 ไบต์ ใช้ buildChanges() ใน audit-diff.ts ย่อค่าก่อน)
+ */
 export async function recordAdminAction(
   supabase: SupabaseClient,
   action: string,
-  detail: Record<string, string | number | boolean> = {},
+  detail: Record<string, JsonValue> = {},
   target?: { table: string; id?: string },
 ): Promise<void> {
   const { error } = await supabase.from('audit_log').insert({

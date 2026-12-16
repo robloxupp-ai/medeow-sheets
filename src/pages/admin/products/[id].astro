@@ -1,0 +1,109 @@
+---
+/**
+ * /admin/products/[id] แก้สินค้า + ลิงก์ทำสำเนา (ลับ)
+ *
+ * - อ่านด้วย session ของแอดมิน (RLS) middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ * - ลิงก์ทำสำเนาแสดงแบบซ่อนบางส่วนเท่านั้น (ลิงก์เต็มไม่อยู่ใน HTML)
+ * - หลังบันทึก บอกว่าหน้าร้านจะเห็นผลภายใน 1–2 นาที (แคชข้อมูลสินค้า 60 วินาที ดู src/lib/products.ts)
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/ui/Alert.astro';
+import ProductForm from '../../../components/admin/ProductForm.astro';
+import ProductSecretBox from '../../../components/admin/ProductSecretBox.astro';
+import { createAdminProductRepository } from '../../../lib/admin/products/repository.server';
+import { getProductImageBase } from '../../../lib/admin/products/api.server';
+import { productIdSchema } from '../../../lib/admin/products/schemas';
+import { maskCopyUrl, type AdminProductRecord, type ProductRef } from '../../../lib/admin/products/service';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin || admin.stage !== 'full') return Astro.redirect('/admin/login', 303);
+
+const id = productIdSchema.safeParse(Astro.params.id);
+if (!id.success) return new Response('ไม่พบสินค้านี้', { status: 404 });
+
+const repo = createAdminProductRepository(admin.supabase);
+let product: AdminProductRecord | null = null;
+let singles: ProductRef[] = [];
+let loadFailed = false;
+try {
+  const all = await repo.listProducts();
+  product = all.find((p) => p.id === id.data) ?? null;
+  singles = all.filter((p) => p.type === 'single');
+} catch (error) {
+  console.error('[admin/products] load failed:', error instanceof Error ? error.message : error);
+  loadFailed = true;
+}
+if (!loadFailed && !product) return new Response('ไม่พบสินค้านี้', { status: 404 });
+
+let masked: string | null = null;
+let secretFailed = false;
+if (product) {
+  try {
+    const url = await repo.getSecret(product.id);
+    masked = url ? maskCopyUrl(url) : null;
+  } catch (error) {
+    console.error('[admin/products] secret status failed:', error instanceof Error ? error.message : error);
+    secretFailed = true;
+  }
+}
+
+const saved = Astro.url.searchParams.get('saved');
+const secret = Astro.url.searchParams.get('secret');
+const auditFailed = Astro.url.searchParams.get('audit') === 'failed';
+const visibleOnShop = product?.status !== 'draft';
+---
+
+<AdminLayout title={product ? `แก้สินค้า: ${product.name}` : 'แก้สินค้า'} menu current="/admin/products">
+  <div class="flex flex-col gap-6">
+    <a href="/admin/products" class="self-start font-semibold text-muted underline-offset-4 hover:text-text hover:underline">
+      ← กลับไปรายการสินค้า
+    </a>
+
+    {
+      loadFailed && (
+        <Alert variant="danger" title="โหลดสินค้าไม่สำเร็จ">ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง</Alert>
+      )
+    }
+
+    {
+      product && (
+        <>
+          <header class="flex flex-wrap items-center justify-between gap-3">
+            <h1 class="text-title">{product.name}</h1>
+            {visibleOnShop && (
+              <a
+                href={`/products/${product.slug}`}
+                target="_blank"
+                rel="noopener"
+                class="font-semibold text-accent underline-offset-4 hover:underline"
+              >
+                ดูหน้าร้าน ↗
+              </a>
+            )}
+          </header>
+
+          {(saved === 'created' || saved === 'updated') && (
+            <Alert variant="success" title={saved === 'created' ? 'สร้างสินค้าแล้ว' : 'บันทึกแล้ว'}>
+              {visibleOnShop
+                ? 'หน้าร้านจะเห็นผลภายใน 1–2 นาที (ระบบเก็บข้อมูลสินค้าไว้ชั่วคราวประมาณ 1 นาที) ถ้ายังไม่เปลี่ยนให้รอสักครู่แล้วรีเฟรช'
+                : 'สินค้านี้เป็นฉบับร่าง ยังไม่แสดงบนหน้าร้าน เปลี่ยนสถานะเมื่อพร้อม (หน้าร้านเห็นผลภายใน 1–2 นาทีหลังบันทึก)'}
+              {saved === 'created' && ' ขั้นต่อไป: ใส่ลิงก์ทำสำเนา (ลับ) ด้านล่าง'}
+            </Alert>
+          )}
+          {saved === 'unchanged' && <Alert variant="info" title="ไม่มีอะไรเปลี่ยน">ข้อมูลเหมือนเดิม ไม่ได้บันทึกซ้ำ</Alert>}
+          {secret === 'saved' && <Alert variant="success" title="บันทึกลิงก์ทำสำเนาแล้ว">ใช้กับออร์เดอร์ที่ส่งไฟล์หลังจากนี้</Alert>}
+          {auditFailed && (
+            <Alert variant="warning" title="บันทึกประวัติไม่สำเร็จ">
+              ข้อมูลบันทึกแล้ว แต่ระบบบันทึกประวัติ (audit log) ไม่ได้ กรุณาจดไว้ว่าแก้อะไรเมื่อไร
+            </Alert>
+          )}
+
+          <ProductForm product={product} singles={singles} imageBase={getProductImageBase()} />
+          <ProductSecretBox productId={product.id} masked={masked} loadFailed={secretFailed} />
+        </>
+      )
+    }
+  </div>
+</AdminLayout>

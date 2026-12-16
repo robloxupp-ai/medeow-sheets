@@ -1,0 +1,176 @@
+---
+/**
+ * /admin/settings ตั้งค่าร้าน
+ * - อ่าน/บันทึกด้วย session ของแอดมิน (RLS) middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ * - ตรวจด้วย zod ตัวเดียวกับเซิร์ฟเวอร์ (settingsFormSchema) ก่อนส่ง
+ * - ค่าที่หน้าร้านใช้ (เปิดรับออร์เดอร์, ประกาศ, ระยะเวลาส่งลิงก์) เห็นผลภายใน 1–2 นาที (แคช 60 วินาที)
+ */
+import AdminLayout from '../../layouts/AdminLayout.astro';
+import Alert from '../../components/ui/Alert.astro';
+import Card from '../../components/ui/Card.astro';
+import FormField from '../../components/ui/FormField.astro';
+import SafeForm from '../../components/SafeForm.astro';
+import { createSettingsRepository } from '../../lib/admin/settings/repository.server';
+import { toShopSettings } from '../../lib/admin/settings/service';
+import { SETTING_LIMITS, type ShopSettings } from '../../lib/admin/settings/schemas';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin || admin.stage !== 'full') return Astro.redirect('/admin/login', 303);
+
+let settings: ShopSettings | null = null;
+try {
+  settings = toShopSettings(await createSettingsRepository(admin.supabase).getAll());
+} catch (error) {
+  console.error('[admin/settings] load failed:', error instanceof Error ? error.message : error);
+}
+
+const saved = Astro.url.searchParams.get('saved');
+const auditFailed = Astro.url.searchParams.get('audit') === 'failed';
+const L = SETTING_LIMITS;
+---
+
+<AdminLayout title="ตั้งค่า" menu current="/admin/settings">
+  <div class="flex flex-col gap-6">
+    <h1 class="text-title">ตั้งค่าร้าน</h1>
+
+    {
+      saved === 'yes' && (
+        <Alert variant="success" title="บันทึกแล้ว">
+          หน้าร้านจะเห็นผลภายใน 1–2 นาที (ระบบเก็บข้อมูลไว้ชั่วคราวประมาณ 1 นาที)
+        </Alert>
+      )
+    }
+    {saved === 'unchanged' && <Alert variant="info" title="ไม่มีอะไรเปลี่ยน">ค่าทุกช่องเหมือนเดิม</Alert>}
+    {
+      auditFailed && (
+        <Alert variant="warning" title="บันทึกประวัติไม่สำเร็จ">
+          ค่าบันทึกแล้ว แต่ระบบบันทึกประวัติ (audit log) ไม่ได้ กรุณาจดไว้ว่าแก้อะไรเมื่อไร
+        </Alert>
+      )
+    }
+
+    {
+      !settings && (
+        <Alert variant="danger" title="โหลดการตั้งค่าไม่สำเร็จ">ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง</Alert>
+      )
+    }
+
+    {
+      settings && (
+        <SafeForm
+          id="settings-form"
+          action="/api/admin/settings"
+          submitLabel="บันทึกการตั้งค่า"
+          turnstile={false}
+          resetOnSuccess={false}
+          confirmMessage="บันทึกการตั้งค่าร้าน? หน้าร้านจะเห็นผลภายใน 1–2 นาที"
+        >
+          <Card class="flex flex-col gap-5">
+            <h2 class="text-xl font-bold">หน้าร้าน</h2>
+            <div data-form-field class="flex flex-col gap-2">
+              <label for="shop_open" class="flex min-h-12 cursor-pointer items-center gap-4 rounded-xl border border-border bg-surface-2 px-4 py-3 has-[:checked]:border-success">
+                <input
+                  type="checkbox"
+                  id="shop_open"
+                  name="shop_open"
+                  checked={settings.shop_open}
+                  role="switch"
+                  aria-labelledby="shop_open-title"
+                  aria-describedby="shop_open-hint"
+                  class="peer sr-only"
+                />
+                <span
+                  class="relative h-8 w-14 shrink-0 rounded-full bg-border transition after:absolute after:left-1 after:top-1 after:h-6 after:w-6 after:rounded-full after:bg-text after:transition peer-checked:bg-success peer-checked:after:translate-x-6 peer-focus-visible:outline-2 peer-focus-visible:outline-accent"
+                  aria-hidden="true"
+                />
+                <span class="flex flex-col">
+                  <span id="shop_open-title" class="font-bold">เปิดรับออร์เดอร์</span>
+                  <span id="shop_open-hint" class="text-sm text-muted">ปิด = ปุ่มสั่งซื้อบนหน้าร้านกดไม่ได้ (ออร์เดอร์ที่สั่งไปแล้วยังจัดการได้ตามปกติ)</span>
+                </span>
+              </label>
+            </div>
+            <FormField
+              label="ข้อความประกาศบนเว็บ"
+              name="announcement"
+              optional
+              maxlength={L.announcement}
+              value={settings.announcement}
+              hint="แสดงเป็นแถบด้านบนทุกหน้า เช่น วันหยุดส่งไฟล์ (เว้นว่าง = ไม่แสดง)"
+            />
+            <FormField
+              label="ระยะเวลาส่งลิงก์หลังยืนยันการโอน"
+              name="delivery_promise"
+              required
+              maxlength={L.delivery_promise}
+              value={settings.delivery_promise}
+              hint='แสดงในหน้าสินค้าและหน้าชำระเงิน เช่น "24 ชั่วโมง"'
+            />
+          </Card>
+
+          <Card class="flex flex-col gap-5">
+            <h2 class="text-xl font-bold">ออร์เดอร์และการเก็บไฟล์</h2>
+            <FormField
+              label="ออร์เดอร์ที่ยังไม่โอน หมดอายุหลังกี่ชั่วโมง"
+              name="order_expiry_hours"
+              required
+              inputmode="numeric"
+              value={String(settings.order_expiry_hours)}
+              hint={`${L.order_expiry_hours.min}–${L.order_expiry_hours.max} ชั่วโมง ระบบยกเลิกอัตโนมัติทุกต้นชั่วโมง`}
+            />
+            <FormField
+              label="เก็บไฟล์สลิปกี่วัน"
+              name="slip_retention_days"
+              required
+              inputmode="numeric"
+              value={String(settings.slip_retention_days)}
+              hint={`${L.slip_retention_days.min}–${L.slip_retention_days.max.toLocaleString('th-TH')} วัน (ต้องตรงกับที่เขียนในนโยบายความเป็นส่วนตัว)`}
+            />
+            <FormField
+              label="เก็บไฟล์แนบใบเสนอราคากี่วัน"
+              name="quote_file_retention_days"
+              required
+              inputmode="numeric"
+              value={String(settings.quote_file_retention_days)}
+              hint={`${L.quote_file_retention_days.min}–${L.quote_file_retention_days.max.toLocaleString('th-TH')} วัน`}
+            />
+          </Card>
+
+          <Card class="flex flex-col gap-5">
+            <h2 class="text-xl font-bold">ของฟรี</h2>
+            <FormField
+              label="ลิงก์ของฟรี (ทำสำเนา Google Sheets)"
+              name="free_template_url"
+              optional
+              maxlength={L.free_template_url}
+              value={settings.free_template_url}
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://docs.google.com/spreadsheets/d/…/copy"
+              hint="ให้เฉพาะคนที่ลงชื่อในหน้า /free (ไม่แสดงบนหน้าร้าน) เว้นว่าง = แจ้งว่าจะส่งทางอีเมล"
+            />
+          </Card>
+        </SafeForm>
+      )
+    }
+  </div>
+</AdminLayout>
+
+<script>
+  import { settingsFormSchema } from '../../lib/admin/settings/schemas';
+  import { fieldErrorsByPath, formDataToFields } from '../../lib/admin/form-fields';
+
+  const form = document.querySelector<HTMLFormElement>('#settings-form');
+  form?.addEventListener('safe-form:validate', (event) => {
+    const e = event as CustomEvent<{ fieldErrors: Record<string, string>; message: string }>;
+    const fields = formDataToFields(new FormData(form));
+    fields.confirm = 'yes';
+    const result = settingsFormSchema.safeParse(fields);
+    if (result.success) return;
+    e.preventDefault();
+    e.detail.fieldErrors = fieldErrorsByPath(result.error);
+    e.detail.message = 'กรุณาแก้ช่องที่มีข้อความสีแดงก่อนบันทึก';
+  });
+</script>

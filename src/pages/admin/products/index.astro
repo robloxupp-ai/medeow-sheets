@@ -1,0 +1,184 @@
+---
+/**
+ * /admin/products รายการสินค้าทั้งหมด (รวมฉบับร่าง) เรียงตามลำดับเดียวกับหน้าร้าน
+ *
+ * - อ่านด้วย session ของแอดมิน (RLS) middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ * - ปุ่มลูกศร ▲▼ เลื่อนลำดับ: POST /api/admin/products/[id]/move แล้วรีโหลดหน้า
+ * - ข้อความจากฐานข้อมูลแสดงแบบ escape ปกติ (ไม่ใช้ set:html กติกาข้อ 7)
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/ui/Alert.astro';
+import Card from '../../../components/ui/Card.astro';
+import { createAdminProductRepository } from '../../../lib/admin/products/repository.server';
+import type { AdminProductRecord } from '../../../lib/admin/products/service';
+import { bundleSavings } from '../../../lib/admin/products/service';
+import type { AdminProductStatus } from '../../../lib/admin/products/schemas';
+import { formatBaht, PLACEHOLDER_COVER, PLACEHOLDER_COVER_BUNDLE, safeImageUrl, satangToBaht } from '../../../lib/products';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin || admin.stage !== 'full') return Astro.redirect('/admin/login', 303);
+
+let products: AdminProductRecord[] = [];
+let loadFailed = false;
+try {
+  products = await createAdminProductRepository(admin.supabase).listProducts();
+} catch (error) {
+  console.error('[admin/products] list failed:', error instanceof Error ? error.message : error);
+  loadFailed = true;
+}
+
+const STATUS_VIEW: Record<AdminProductStatus, { label: string; class: string }> = {
+  available: { label: 'พร้อมขาย', class: 'border-success/50 bg-success/15 text-success' },
+  coming_soon: { label: 'เร็วๆ นี้', class: 'border-accent/50 bg-accent/15 text-text' },
+  draft: { label: 'ฉบับร่าง', class: 'border-border bg-surface-2 text-muted' },
+};
+
+const coverOf = (p: AdminProductRecord) =>
+  safeImageUrl(p.cover_url) ?? (p.type === 'bundle' ? PLACEHOLDER_COVER_BUNDLE : PLACEHOLDER_COVER);
+const price = (satang: number) => formatBaht(satangToBaht(satang));
+
+/** ข้อความราคาชุดรวมเทียบซื้อแยก */
+function bundleNote(p: AdminProductRecord): string | null {
+  if (p.type !== 'bundle') return null;
+  const items = p.bundle_items.map((slug) => products.find((x) => x.slug === slug && x.type === 'single'));
+  if (items.some((x) => !x)) return 'มีสินค้าในชุดที่หาไม่พบ';
+  const s = bundleSavings(p.price_satang, items.map((x) => x!.price_satang));
+  if (s.moreExpensive) return `แพงกว่าซื้อแยก (${price(s.separateSatang)})`;
+  return `${items.length} ชิ้น · ประหยัด ${price(s.savingsSatang)}`;
+}
+---
+
+<AdminLayout title="สินค้า" menu current="/admin/products">
+  <div class="flex flex-col gap-6">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-title">สินค้า</h1>
+      <a
+        href="/admin/products/new"
+        class="inline-flex min-h-12 items-center rounded-full bg-accent px-6 font-bold text-on-accent transition hover:brightness-110"
+      >
+        + เพิ่มสินค้า
+      </a>
+    </div>
+
+    <p class="text-muted">
+      ลำดับในหน้านี้ = ลำดับบนหน้าร้าน กดลูกศรเพื่อเลื่อน หน้าร้านจะเห็นผลภายใน 1–2 นาที
+    </p>
+
+    <div hidden data-move-error>
+      <Alert variant="danger" title="เลื่อนลำดับไม่สำเร็จ"><span data-move-message></span></Alert>
+    </div>
+
+    {
+      loadFailed && (
+        <Alert variant="danger" title="โหลดสินค้าไม่สำเร็จ">
+          ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง
+        </Alert>
+      )
+    }
+
+    {
+      !loadFailed && products.length === 0 && (
+        <Card>
+          <p class="text-lg font-semibold">ยังไม่มีสินค้า</p>
+          <p class="mt-1 text-muted">กด "+ เพิ่มสินค้า" เพื่อเริ่ม</p>
+        </Card>
+      )
+    }
+
+    {
+      products.length > 0 && (
+        <ol class="flex flex-col gap-3">
+          {products.map((p, i) => (
+            <li class="flex items-center gap-3 rounded-card border border-border bg-surface p-3 sm:gap-4 sm:p-4">
+              <span class="w-6 shrink-0 text-center font-mono text-muted" title="ลำดับ">
+                {i + 1}
+              </span>
+              <img
+                src={coverOf(p)}
+                alt=""
+                width="64"
+                height="48"
+                loading="lazy"
+                class="h-12 w-16 shrink-0 rounded-lg border border-border object-cover"
+              />
+              <a href={`/admin/products/${p.id}`} class="group min-w-0 flex-1">
+                <p class="truncate font-bold group-hover:text-accent group-hover:underline">{p.name}</p>
+                <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+                  <span class="font-mono text-base font-semibold text-text">{price(p.price_satang)}</span>
+                  <span class:list={['rounded-full border px-2 py-0.5 text-xs font-semibold', STATUS_VIEW[p.status].class]}>
+                    {STATUS_VIEW[p.status].label}
+                  </span>
+                  {p.type === 'bundle' && <span>ชุดรวม · {bundleNote(p)}</span>}
+                </p>
+              </a>
+              <div class="flex shrink-0 flex-col gap-1 sm:flex-row">
+                <button
+                  type="button"
+                  data-move="up"
+                  data-id={p.id}
+                  disabled={i === 0}
+                  aria-label={`เลื่อน ${p.name} ขึ้น`}
+                  class="grid h-12 w-12 place-items-center rounded-full border border-border text-lg transition hover:border-accent disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  data-move="down"
+                  data-id={p.id}
+                  disabled={i === products.length - 1}
+                  aria-label={`เลื่อน ${p.name} ลง`}
+                  class="grid h-12 w-12 place-items-center rounded-full border border-border text-lg transition hover:border-accent disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  ▼
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )
+    }
+  </div>
+</AdminLayout>
+
+<script>
+  const errorBox = document.querySelector<HTMLElement>('[data-move-error]');
+  const errorText = document.querySelector<HTMLElement>('[data-move-message]');
+  const buttons = document.querySelectorAll<HTMLButtonElement>('button[data-move]');
+
+  buttons.forEach((button) => {
+    button.addEventListener('click', async () => {
+      const id = button.dataset.id ?? '';
+      const direction = button.dataset.move ?? '';
+      if (!/^[0-9a-f-]{36}$/.test(id)) return;
+      buttons.forEach((b) => (b.disabled = true));
+      const body = new FormData();
+      body.set('direction', direction);
+      let message = 'เชื่อมต่อไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่';
+      try {
+        const response = await fetch(`/api/admin/products/${id}/move`, {
+          method: 'POST',
+          body,
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        });
+        const json = (await response.json().catch(() => ({}))) as { ok?: boolean; message?: string };
+        if (response.ok && json.ok) {
+          window.location.reload();
+          return;
+        }
+        message = json.message ?? 'เลื่อนไม่สำเร็จ กรุณาลองใหม่';
+      } catch {
+        // ใช้ข้อความเชื่อมต่อไม่สำเร็จ
+      }
+      if (errorBox && errorText) {
+        errorText.textContent = message;
+        errorBox.hidden = false;
+        errorBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+      window.setTimeout(() => window.location.reload(), 2500);
+    });
+  });
+</script>

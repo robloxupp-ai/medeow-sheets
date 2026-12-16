@@ -103,6 +103,8 @@ export interface AdminGuardOptions {
   /** สำหรับเทสต์ */
   config?: SecurityConfig;
   limiter?: RateLimiter | null;
+  /** แปลง error ของ zod เป็น error รายช่อง (ค่าเริ่มต้น: ใช้ชื่อช่องแรกของ path) */
+  fieldErrors?: (error: z.ZodError) => Record<string, string>;
 }
 
 export type AdminGuardResult<T> =
@@ -164,7 +166,7 @@ export async function guardAdminForm<S extends z.ZodType>(
 
   const parsed = await schema.safeParseAsync(fields);
   if (!parsed.success) {
-    return fail(formError(400, MESSAGES.invalid, fieldErrorsOf(parsed.error)));
+    return fail(formError(400, MESSAGES.invalid, (options.fieldErrors ?? fieldErrorsOf)(parsed.error)));
   }
   return { ok: true, data: parsed.data, fields, ip, ipHash };
 }

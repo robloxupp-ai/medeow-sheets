@@ -1,0 +1,586 @@
+---
+/**
+ * ฟอร์มเพิ่ม/แก้สินค้า (ใช้ใน /admin/products/new และ /admin/products/[id])
+ *
+ * - ตรวจด้วย zod ตัวเดียวกับเซิร์ฟเวอร์ (createProductFormSchema) ก่อนส่ง ผ่าน event "safe-form:validate"
+ *   เซิร์ฟเวอร์ตรวจซ้ำเสมอ (กติกาข้อ 4)
+ * - ราคากรอกเป็นบาท เซิร์ฟเวอร์แปลงเป็นสตางค์
+ * - ช่องรายการ (จุดเด่น, สิ่งที่ได้รับ, สิ่งที่ต้องมี, ภาพหน้าจอ, คำถามที่พบบ่อย) เพิ่ม/ลบแถวได้
+ *   ชื่อช่องเป็น "features.0", "faq.0.q" … จัดเลขใหม่ทุกครั้งที่เพิ่ม/ลบ
+ * - รูป: อัปโหลดผ่าน /api/admin/products/images (ตรวจ magic bytes ฝั่งเซิร์ฟเวอร์) แล้วใส่ที่อยู่รูปในช่อง
+ * - ข้อความทุกอย่างใส่ด้วย textContent / attribute ปกติ (ไม่ใช้ innerHTML กับข้อมูล กติกาข้อ 7)
+ */
+import SafeForm from '../SafeForm.astro';
+import Card from '../ui/Card.astro';
+import FormField from '../ui/FormField.astro';
+import {
+  PRODUCT_LIMITS,
+  PRODUCT_STATUS_LABELS,
+  PRODUCT_STATUSES,
+  PRODUCT_TYPE_LABELS,
+  PRODUCT_TYPES,
+  satangToBahtText,
+  TEXT_LIST_FIELDS,
+  type TextListField,
+} from '../../lib/admin/products/schemas';
+import type { AdminProductRecord, ProductRef } from '../../lib/admin/products/service';
+import { formatBaht, satangToBaht } from '../../lib/products';
+
+interface Props {
+  /** null = สินค้าใหม่ */
+  product: AdminProductRecord | null;
+  /** สินค้าชิ้นเดียวทั้งหมด ไว้เลือกใส่ชุดรวม */
+  singles: ProductRef[];
+  imageBase: string | null;
+}
+
+const { product, singles, imageBase } = Astro.props;
+const isNew = product === null;
+const action = isNew ? '/api/admin/products' : `/api/admin/products/${product.id}`;
+const type = product?.type ?? 'single';
+const lists: Record<TextListField, string[]> = {
+  features: product?.features ?? [],
+  includes: product?.includes ?? [],
+  requirements: product?.requirements ?? [],
+};
+const listHints: Record<TextListField, string> = {
+  features: 'ข้อดีที่ลูกค้าได้ เช่น "สรุปงานทั้งสัปดาห์ในหน้าเดียว"',
+  includes: 'ของที่ได้เมื่อซื้อ เช่น "ไฟล์ Google Sheets 1 ไฟล์ (4 แท็บ)"',
+  requirements: 'สิ่งที่ลูกค้าต้องมี เช่น "บัญชี Google (ฟรี)"',
+};
+const faq = product?.faq ?? [];
+const screenshots = product?.screenshots ?? [];
+const bundleSelected = new Set(product?.bundle_items ?? []);
+const bundleChoices = singles.filter((s) => s.id !== product?.id);
+const { lists: L, faq: F } = PRODUCT_LIMITS;
+const statusOptions = PRODUCT_STATUSES.map((value) => ({ value, label: PRODUCT_STATUS_LABELS[value] }));
+const typeOptions = PRODUCT_TYPES.map((value) => ({ value, label: PRODUCT_TYPE_LABELS[value] }));
+const rowButton =
+  'grid h-12 w-12 shrink-0 place-items-center rounded-full border border-border text-muted transition hover:border-danger hover:text-danger';
+const addButton =
+  'inline-flex min-h-12 items-center self-start rounded-full border border-border px-5 font-semibold transition hover:border-accent disabled:cursor-not-allowed disabled:opacity-40';
+---
+
+<SafeForm
+  id="product-form"
+  action={action}
+  enctype="multipart/form-data"
+  submitLabel={isNew ? 'สร้างสินค้า' : 'บันทึกสินค้า'}
+  turnstile={false}
+  resetOnSuccess={false}
+  confirmMessage={isNew ? 'สร้างสินค้านี้?' : 'บันทึกการแก้ไขสินค้านี้? หน้าร้านจะเห็นผลภายใน 1–2 นาที'}
+  class="product-form"
+>
+  <input type="hidden" name="updated_at" value={product?.updated_at ?? ''} />
+  <div data-product-form-config hidden data-image-base={imageBase ?? ''}></div>
+
+  <!-- ข้อมูลหลัก -->
+  <Card class="flex flex-col gap-5">
+    <h2 class="text-xl font-bold">ข้อมูลหลัก</h2>
+    <FormField label="ชื่อสินค้า" name="name" required maxlength={PRODUCT_LIMITS.name} value={product?.name ?? ''} />
+    <FormField
+      label="ชื่อในลิงก์ (slug)"
+      name="slug"
+      required
+      maxlength={PRODUCT_LIMITS.slug}
+      value={product?.slug ?? ''}
+      autocomplete="off"
+      autocapitalize="none"
+      spellcheck="false"
+      hint="ภาษาอังกฤษตัวเล็ก ตัวเลข และขีด เช่น weekly-report จะเป็นลิงก์ /products/weekly-report (เปลี่ยนแล้วลิงก์เดิมที่แชร์ไปจะใช้ไม่ได้)"
+    />
+    <div class="grid gap-5 sm:grid-cols-2">
+      <FormField label="ชนิด" name="type" as="select" options={typeOptions} value={type} data-product-type />
+      <FormField label="สถานะ" name="status" as="select" options={statusOptions} value={product?.status ?? 'draft'} />
+    </div>
+    <FormField
+      label="คำโปรย"
+      name="tagline"
+      optional
+      maxlength={PRODUCT_LIMITS.tagline}
+      value={product?.tagline ?? ''}
+      hint="ประโยคสั้นใต้ชื่อสินค้า"
+    />
+    <FormField
+      label="ป้าย"
+      name="badge"
+      optional
+      maxlength={PRODUCT_LIMITS.badge}
+      value={product?.badge ?? ''}
+      hint="เช่น ขายดี, ใหม่ (เว้นว่าง = ไม่มีป้าย) ห้ามใส่ข้อความที่ไม่จริง"
+    />
+    <FormField
+      label="รายละเอียด"
+      name="description"
+      as="textarea"
+      rows={6}
+      optional
+      maxlength={PRODUCT_LIMITS.description}
+      value={product?.description ?? ''}
+    />
+  </Card>
+
+  <!-- ราคา -->
+  <Card class="flex flex-col gap-5">
+    <h2 class="text-xl font-bold">ราคา</h2>
+    <div class="grid gap-5 sm:grid-cols-2">
+      <FormField
+        label="ราคาขาย (บาท)"
+        name="price"
+        required
+        inputmode="decimal"
+        autocomplete="off"
+        value={product ? satangToBahtText(product.price_satang) : ''}
+        hint="เช่น 199 หรือ 49.50"
+        data-product-price
+      />
+      <FormField
+        label="ราคาก่อนลด (บาท)"
+        name="compare_at"
+        optional
+        inputmode="decimal"
+        autocomplete="off"
+        value={product?.compare_at_satang ? satangToBahtText(product.compare_at_satang) : ''}
+        hint="แสดงเป็นราคาขีดฆ่า ต้องมากกว่าราคาขาย"
+      />
+    </div>
+    <p class="rounded-xl border border-border bg-surface-2 p-4 text-muted">
+      แก้ราคาหรือชื่อสินค้า มีผลกับออร์เดอร์ใหม่เท่านั้น ออร์เดอร์เก่า (รวมที่รอโอนอยู่) ใช้ยอดเงินและชื่อสินค้าตอนที่ลูกค้าสั่งเสมอ
+    </p>
+  </Card>
+
+  <!-- ชุดรวม -->
+  <div data-bundle-section hidden={type !== 'bundle'}>
+  <Card class="flex flex-col gap-4">
+    <h2 class="text-xl font-bold">สินค้าในชุด</h2>
+    <p class="text-muted">เลือกอย่างน้อย {PRODUCT_LIMITS.bundleItems.min} ชิ้น (สูงสุด {PRODUCT_LIMITS.bundleItems.max} ชิ้น)</p>
+    {bundleChoices.length === 0 && <p class="font-semibold">ยังไม่มีสินค้าชิ้นเดียวให้เลือก สร้างสินค้าชิ้นเดียวก่อน</p>}
+    <fieldset class="flex flex-col gap-2" data-form-field>
+      <legend class="sr-only">สินค้าในชุด</legend>
+      {
+        bundleChoices.map((item, i) => (
+          <label class="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-border bg-surface-2 px-4 py-2 has-[:checked]:border-accent">
+            <input
+              type="checkbox"
+              name="bundle_items"
+              id={i === 0 ? 'bundle_items' : `bundle_items-${i}`}
+              value={item.slug}
+              checked={bundleSelected.has(item.slug)}
+              data-price={item.price_satang}
+              data-status={item.status}
+              class="h-5 w-5 accent-[var(--color-accent)]"
+            />
+            <span class="flex-1 font-semibold">{item.name}</span>
+            <span class="font-mono">{formatBaht(satangToBaht(item.price_satang))}</span>
+            {item.status === 'draft' && <span class="text-sm text-danger">ฉบับร่าง</span>}
+          </label>
+        ))
+      }
+    </fieldset>
+    <div class="rounded-xl border border-accent/40 bg-accent/10 p-4" aria-live="polite">
+      <p class="font-semibold" data-savings>เลือกสินค้าและกรอกราคาเพื่อดูว่าประหยัดเท่าไร</p>
+      <p class="mt-1 text-sm text-danger" data-draft-warning hidden>
+        มีสินค้าในชุดที่เป็นฉบับร่าง หน้าร้านจะไม่แสดงกล่องสรุปชุดรวมจนกว่าทุกชิ้นจะไม่ใช่ฉบับร่าง
+      </p>
+    </div>
+  </Card>
+  </div>
+
+  <!-- รูป -->
+  <Card class="flex flex-col gap-5">
+    <h2 class="text-xl font-bold">รูปปกและภาพหน้าจอ</h2>
+    <p class="text-muted">รับ JPG, PNG, WebP ไม่เกิน 3 MB ต่อรูป รูปปกแนะนำแนวนอน 4:3</p>
+
+    <div class="flex flex-col gap-3" data-form-field>
+      <label for="cover_url" class="font-semibold">รูปปก <span class="font-normal text-muted">(ไม่บังคับ)</span></label>
+      <div class="flex flex-wrap items-center gap-4">
+        <img
+          src={product?.cover_url ?? (type === 'bundle' ? '/images/products/placeholder-bundle.svg' : '/images/products/placeholder.svg')}
+          alt="ตัวอย่างรูปปก"
+          width="160"
+          height="120"
+          class="h-30 w-40 rounded-xl border border-border object-cover"
+          data-cover-preview
+        />
+        <div class="flex flex-wrap gap-2">
+          <label class:list={[addButton, 'cursor-pointer']}>
+            อัปโหลดรูปปก
+            <input type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" data-upload="cover" />
+          </label>
+          <button type="button" class={addButton} data-clear-cover>เอารูปปกออก</button>
+        </div>
+      </div>
+      <input
+        type="text"
+        id="cover_url"
+        name="cover_url"
+        value={product?.cover_url ?? ''}
+        readonly
+        placeholder="ยังไม่มีรูปปก (ใช้รูปตัวอย่างของร้าน)"
+        class="block w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted"
+      />
+      <p class="text-sm text-muted" data-upload-status="cover" aria-live="polite"></p>
+    </div>
+
+    <div class="flex flex-col gap-3">
+      <p class="font-semibold">ภาพหน้าจอ <span class="font-normal text-muted">(สูงสุด {PRODUCT_LIMITS.screenshots} รูป)</span></p>
+      <ol class="flex flex-col gap-3" data-list="screenshots" data-max={PRODUCT_LIMITS.screenshots}>
+        {
+          screenshots.map((url, i) => (
+            <li class="flex items-center gap-3" data-row data-form-field>
+              <img src={url} alt="" width="96" height="72" class="h-18 w-24 shrink-0 rounded-lg border border-border object-cover" data-shot-preview />
+              <input
+                type="text"
+                name={`screenshots.${i}`}
+                id={`screenshots.${i}`}
+                value={url}
+                readonly
+                aria-label={`ภาพหน้าจอที่ ${i + 1}`}
+                class="min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-muted"
+              />
+              <button type="button" class={rowButton} data-remove-row aria-label="ลบรูปนี้">✕</button>
+            </li>
+          ))
+        }
+      </ol>
+      <label class:list={[addButton, 'cursor-pointer']} data-add-shot>
+        + อัปโหลดภาพหน้าจอ
+        <input type="file" accept="image/jpeg,image/png,image/webp" multiple class="sr-only" data-upload="screenshot" />
+      </label>
+      <p class="text-sm text-muted" data-upload-status="screenshot" aria-live="polite"></p>
+      <template data-template="screenshots">
+        <li class="flex items-center gap-3" data-row data-form-field>
+          <img src="" alt="" width="96" height="72" class="h-18 w-24 shrink-0 rounded-lg border border-border object-cover" data-shot-preview />
+          <input type="text" readonly class="min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 py-2 text-sm text-muted" data-field="" />
+          <button type="button" class={rowButton} data-remove-row aria-label="ลบรูปนี้">✕</button>
+        </li>
+      </template>
+    </div>
+
+    <FormField
+      label="คลิป YouTube"
+      name="youtube"
+      optional
+      value={product?.youtube_id ? `https://youtu.be/${product.youtube_id}` : ''}
+      hint="วางลิงก์คลิป เช่น https://youtu.be/xxxxxxxxxxx (เว้นว่าง = ไม่มีคลิป)"
+      inputmode="url"
+      autocomplete="off"
+    />
+  </Card>
+
+  <!-- รายการข้อความ -->
+  {
+    TEXT_LIST_FIELDS.map((field) => (
+      <Card class="flex flex-col gap-4">
+        <div>
+          <h2 class="text-xl font-bold">{L[field].label}</h2>
+          <p class="text-muted">{listHints[field]} (สูงสุด {L[field].items} ข้อ ข้อละไม่เกิน {L[field].length} ตัวอักษร)</p>
+        </div>
+        <ol class="flex flex-col gap-3" data-list={field} data-max={L[field].items}>
+          {lists[field].map((value, i) => (
+            <li class="flex items-start gap-2" data-row data-form-field>
+              <input
+                type="text"
+                name={`${field}.${i}`}
+                id={`${field}.${i}`}
+                value={value}
+                maxlength={L[field].length}
+                aria-label={`${L[field].label} ข้อที่ ${i + 1}`}
+                class="block min-h-12 w-full flex-1 rounded-xl border border-border bg-surface-2 px-4 py-3 text-base aria-invalid:border-danger"
+              />
+              <button type="button" class={rowButton} data-remove-row aria-label="ลบข้อนี้">✕</button>
+            </li>
+          ))}
+        </ol>
+        <button type="button" class={addButton} data-add-row={field}>+ เพิ่มข้อ</button>
+        <template data-template={field}>
+          <li class="flex items-start gap-2" data-row data-form-field>
+            <input
+              type="text"
+              maxlength={L[field].length}
+              class="block min-h-12 w-full flex-1 rounded-xl border border-border bg-surface-2 px-4 py-3 text-base aria-invalid:border-danger"
+              data-field=""
+            />
+            <button type="button" class={rowButton} data-remove-row aria-label="ลบข้อนี้">✕</button>
+          </li>
+        </template>
+      </Card>
+    ))
+  }
+
+  <!-- คำถามที่พบบ่อย -->
+  <Card class="flex flex-col gap-4">
+    <div>
+      <h2 class="text-xl font-bold">คำถามที่พบบ่อย</h2>
+      <p class="text-muted">สูงสุด {F.items} ข้อ (คำถามไม่เกิน {F.q} ตัว คำตอบไม่เกิน {F.a.toLocaleString('th-TH')} ตัว)</p>
+    </div>
+    <ol class="flex flex-col gap-4" data-list="faq" data-max={F.items}>
+      {
+        faq.map((row, i) => (
+          <li class="flex items-start gap-2 rounded-xl border border-border p-3" data-row>
+            <div class="flex flex-1 flex-col gap-2">
+              <div data-form-field>
+                <input
+                  type="text"
+                  name={`faq.${i}.q`}
+                  id={`faq.${i}.q`}
+                  value={row.q}
+                  maxlength={F.q}
+                  placeholder="คำถาม"
+                  aria-label={`คำถามข้อที่ ${i + 1}`}
+                  class="block min-h-12 w-full rounded-xl border border-border bg-surface-2 px-4 py-3 text-base font-semibold aria-invalid:border-danger"
+                />
+              </div>
+              <div data-form-field>
+                <textarea
+                  name={`faq.${i}.a`}
+                  id={`faq.${i}.a`}
+                  maxlength={F.a}
+                  rows="3"
+                  placeholder="คำตอบ"
+                  aria-label={`คำตอบข้อที่ ${i + 1}`}
+                  class="block w-full rounded-xl border border-border bg-surface-2 px-4 py-3 text-base aria-invalid:border-danger"
+                >{row.a}</textarea>
+              </div>
+            </div>
+            <button type="button" class={rowButton} data-remove-row aria-label="ลบคำถามนี้">✕</button>
+          </li>
+        ))
+      }
+    </ol>
+    <button type="button" class={addButton} data-add-row="faq">+ เพิ่มคำถาม</button>
+    <template data-template="faq">
+      <li class="flex items-start gap-2 rounded-xl border border-border p-3" data-row>
+        <div class="flex flex-1 flex-col gap-2">
+          <div data-form-field>
+            <input
+              type="text"
+              maxlength={F.q}
+              placeholder="คำถาม"
+              class="block min-h-12 w-full rounded-xl border border-border bg-surface-2 px-4 py-3 text-base font-semibold aria-invalid:border-danger"
+              data-field="q"
+            />
+          </div>
+          <div data-form-field>
+            <textarea
+              maxlength={F.a}
+              rows="3"
+              placeholder="คำตอบ"
+              class="block w-full rounded-xl border border-border bg-surface-2 px-4 py-3 text-base aria-invalid:border-danger"
+              data-field="a"></textarea>
+          </div>
+        </div>
+        <button type="button" class={rowButton} data-remove-row aria-label="ลบคำถามนี้">✕</button>
+      </li>
+    </template>
+  </Card>
+</SafeForm>
+
+<script>
+  import { createProductFormSchema, bahtTextToSatang } from '../../lib/admin/products/schemas';
+  import { fieldErrorsByPath, formDataToFields } from '../../lib/admin/form-fields';
+  import { bundleSavings } from '../../lib/admin/products/service';
+
+  const form = document.querySelector<HTMLFormElement>('#product-form');
+  const config = form?.querySelector<HTMLElement>('[data-product-form-config]');
+
+  const LIST_LABELS: Record<string, string> = {
+    features: 'จุดเด่น',
+    includes: 'สิ่งที่ได้รับ',
+    requirements: 'สิ่งที่ต้องมี',
+    screenshots: 'ภาพหน้าจอ',
+  };
+
+  const formatBaht = (satang: number) =>
+    `฿${new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 }).format(satang / 100)}`;
+
+  if (form && config) {
+    const schema = createProductFormSchema(config.dataset.imageBase || null);
+
+    /* ---------- ตรวจด้วย zod ตัวเดียวกับเซิร์ฟเวอร์ ---------- */
+    form.addEventListener('safe-form:validate', (event) => {
+      const e = event as CustomEvent<{ fieldErrors: Record<string, string>; message: string }>;
+      const fields = formDataToFields(new FormData(form));
+      // ช่องยืนยันจะได้ค่าหลังกด OK ในกล่องยืนยัน (ขั้นถัดไป) ตอนตรวจล่วงหน้าจึงถือว่ากดแล้ว
+      fields.confirm = 'yes';
+      const result = schema.safeParse(fields);
+      if (result.success) return;
+      e.preventDefault();
+      e.detail.fieldErrors = fieldErrorsByPath(result.error);
+      e.detail.message = 'กรุณาแก้ช่องที่มีข้อความสีแดงก่อนบันทึก';
+    });
+
+    /* ---------- ช่องรายการ: เพิ่ม/ลบแถว + จัดเลขชื่อช่องใหม่ ---------- */
+    const renumber = (list: HTMLElement) => {
+      const field = list.dataset.list ?? '';
+      list.querySelectorAll<HTMLElement>(':scope > [data-row]').forEach((row, i) => {
+        row.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[type="text"], textarea').forEach((input) => {
+          const sub = input.dataset.field ?? (input.name.match(/\.(q|a)$/)?.[1] ?? '');
+          const name = sub ? `${field}.${i}.${sub}` : `${field}.${i}`;
+          input.name = name;
+          input.id = name;
+          const label = LIST_LABELS[field];
+          if (label) input.setAttribute('aria-label', `${label} ข้อที่ ${i + 1}`);
+          else input.setAttribute('aria-label', `${sub === 'q' ? 'คำถาม' : 'คำตอบ'}ข้อที่ ${i + 1}`);
+        });
+      });
+      const max = Number(list.dataset.max ?? '0');
+      const count = list.querySelectorAll(':scope > [data-row]').length;
+      form.querySelectorAll<HTMLButtonElement>(`[data-add-row="${field}"]`).forEach((b) => (b.disabled = count >= max));
+    };
+
+    const addRow = (field: string): HTMLElement | null => {
+      const list = form.querySelector<HTMLElement>(`[data-list="${field}"]`);
+      const template = form.querySelector<HTMLTemplateElement>(`template[data-template="${field}"]`);
+      if (!list || !template) return null;
+      const max = Number(list.dataset.max ?? '0');
+      if (list.querySelectorAll(':scope > [data-row]').length >= max) return null;
+      const row = template.content.firstElementChild?.cloneNode(true) as HTMLElement | undefined;
+      if (!row) return null;
+      list.append(row);
+      renumber(list);
+      return row;
+    };
+
+    form.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      const add = target.closest<HTMLButtonElement>('[data-add-row]');
+      if (add) {
+        const row = addRow(add.dataset.addRow ?? '');
+        row?.querySelector<HTMLElement>('input, textarea')?.focus();
+        return;
+      }
+      const remove = target.closest<HTMLButtonElement>('[data-remove-row]');
+      if (remove) {
+        const row = remove.closest<HTMLElement>('[data-row]');
+        const list = row?.parentElement;
+        row?.remove();
+        if (list) renumber(list);
+      }
+    });
+    form.querySelectorAll<HTMLElement>('[data-list]').forEach(renumber);
+
+    /* ---------- ชนิดสินค้า + ชุดรวม: ประหยัดเท่าไร ---------- */
+    const typeSelect = form.querySelector<HTMLSelectElement>('[data-product-type]');
+    const priceInput = form.querySelector<HTMLInputElement>('[data-product-price]');
+    const bundleSection = form.querySelector<HTMLElement>('[data-bundle-section]');
+    const savingsText = form.querySelector<HTMLElement>('[data-savings]');
+    const draftWarning = form.querySelector<HTMLElement>('[data-draft-warning]');
+    const checks = () => [...form.querySelectorAll<HTMLInputElement>('input[name="bundle_items"]')];
+
+    const updateBundle = () => {
+      const isBundle = typeSelect?.value === 'bundle';
+      if (bundleSection) bundleSection.hidden = !isBundle;
+      checks().forEach((c) => (c.disabled = !isBundle));
+      if (!isBundle || !savingsText) return;
+      const selected = checks().filter((c) => c.checked);
+      if (draftWarning) draftWarning.hidden = !selected.some((c) => c.dataset.status === 'draft');
+      const price = bahtTextToSatang(priceInput?.value ?? '');
+      if (selected.length === 0 || price === null) {
+        savingsText.textContent = 'เลือกสินค้าและกรอกราคาเพื่อดูว่าประหยัดเท่าไร';
+        return;
+      }
+      const s = bundleSavings(price, selected.map((c) => Number(c.dataset.price ?? '0')));
+      savingsText.textContent = s.moreExpensive
+        ? `ซื้อแยก ${formatBaht(s.separateSatang)} แต่ชุดนี้ ${formatBaht(price)} แพงกว่าซื้อแยก ควรลดราคาชุด`
+        : `ซื้อแยก ${formatBaht(s.separateSatang)} · ชุดนี้ ${formatBaht(price)} · ลูกค้าประหยัด ${formatBaht(s.savingsSatang)} (${s.savingsPercent}%)`;
+    };
+    typeSelect?.addEventListener('change', updateBundle);
+    priceInput?.addEventListener('input', updateBundle);
+    form.addEventListener('change', (event) => {
+      if ((event.target as HTMLInputElement).name === 'bundle_items') updateBundle();
+    });
+    updateBundle();
+
+    /* ---------- อัปโหลดรูป ---------- */
+    const MAX_BYTES = 3 * 1024 * 1024;
+    const ACCEPT = ['image/jpeg', 'image/png', 'image/webp'];
+    const coverInput = form.querySelector<HTMLInputElement>('#cover_url');
+    const coverPreview = form.querySelector<HTMLImageElement>('[data-cover-preview]');
+    const placeholder = () =>
+      typeSelect?.value === 'bundle' ? '/images/products/placeholder-bundle.svg' : '/images/products/placeholder.svg';
+
+    const setStatus = (kind: string, message: string, isError = false) => {
+      const el = form.querySelector<HTMLElement>(`[data-upload-status="${kind}"]`);
+      if (!el) return;
+      el.textContent = message;
+      el.classList.toggle('text-danger', isError);
+      el.classList.toggle('text-muted', !isError);
+    };
+
+    const upload = async (file: File, kind: 'cover' | 'screenshot'): Promise<string | null> => {
+      if (!ACCEPT.includes(file.type)) {
+        setStatus(kind, `"${file.name}" ไม่ใช่ไฟล์ JPG, PNG หรือ WebP`, true);
+        return null;
+      }
+      if (file.size > MAX_BYTES) {
+        setStatus(kind, `"${file.name}" ใหญ่เกิน 3 MB กรุณาลดขนาดก่อน`, true);
+        return null;
+      }
+      setStatus(kind, `กำลังอัปโหลด "${file.name}"…`);
+      const body = new FormData();
+      body.set('file', file);
+      body.set('kind', kind);
+      try {
+        const response = await fetch('/api/admin/products/images', {
+          method: 'POST',
+          body,
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+        });
+        const json = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          message?: string;
+          fieldErrors?: Record<string, string>;
+          data?: { url?: string };
+        };
+        const url = json.data?.url;
+        if (response.ok && json.ok && typeof url === 'string' && url.startsWith('https://')) {
+          setStatus(kind, 'อัปโหลดแล้ว อย่าลืมกดบันทึกสินค้าด้านล่าง');
+          return url;
+        }
+        setStatus(kind, json.fieldErrors?.file ?? json.message ?? 'อัปโหลดไม่สำเร็จ กรุณาลองใหม่', true);
+      } catch {
+        setStatus(kind, 'เชื่อมต่อไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่', true);
+      }
+      return null;
+    };
+
+    form.querySelector<HTMLInputElement>('[data-upload="cover"]')?.addEventListener('change', async (event) => {
+      const input = event.target as HTMLInputElement;
+      const file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      const url = await upload(file, 'cover');
+      if (url && coverInput && coverPreview) {
+        coverInput.value = url;
+        coverPreview.src = url;
+      }
+    });
+
+    form.querySelector('[data-clear-cover]')?.addEventListener('click', () => {
+      if (coverInput) coverInput.value = '';
+      if (coverPreview) coverPreview.src = placeholder();
+      setStatus('cover', 'เอารูปปกออกแล้ว อย่าลืมกดบันทึกสินค้า');
+    });
+
+    form.querySelector<HTMLInputElement>('[data-upload="screenshot"]')?.addEventListener('change', async (event) => {
+      const input = event.target as HTMLInputElement;
+      const files = [...(input.files ?? [])];
+      input.value = '';
+      for (const file of files) {
+        const url = await upload(file, 'screenshot');
+        if (!url) break;
+        const row = addRow('screenshots');
+        if (!row) {
+          setStatus('screenshot', 'ใส่ภาพหน้าจอครบจำนวนสูงสุดแล้ว', true);
+          break;
+        }
+        const field = row.querySelector<HTMLInputElement>('input[type="text"]');
+        const preview = row.querySelector<HTMLImageElement>('[data-shot-preview]');
+        if (field) field.value = url;
+        if (preview) preview.src = url;
+      }
+    });
+  }
+</script>

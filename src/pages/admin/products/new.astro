@@ -1,0 +1,45 @@
+---
+/**
+ * /admin/products/new เพิ่มสินค้าใหม่ (บันทึกแล้วไปหน้าแก้สินค้า เพื่อใส่ลิงก์ทำสำเนาต่อ)
+ * middleware ตรวจแล้วว่าเป็นแอดมินเต็มขั้นก่อนถึงหน้านี้
+ */
+import AdminLayout from '../../../layouts/AdminLayout.astro';
+import Alert from '../../../components/ui/Alert.astro';
+import ProductForm from '../../../components/admin/ProductForm.astro';
+import { createAdminProductRepository } from '../../../lib/admin/products/repository.server';
+import { getProductImageBase } from '../../../lib/admin/products/api.server';
+import type { ProductRef } from '../../../lib/admin/products/service';
+
+export const prerender = false;
+
+const admin = Astro.locals.admin;
+if (!admin || admin.stage !== 'full') return Astro.redirect('/admin/login', 303);
+
+let singles: ProductRef[] = [];
+let loadFailed = false;
+try {
+  singles = (await createAdminProductRepository(admin.supabase).listProducts()).filter((p) => p.type === 'single');
+} catch (error) {
+  console.error('[admin/products] load singles failed:', error instanceof Error ? error.message : error);
+  loadFailed = true;
+}
+---
+
+<AdminLayout title="เพิ่มสินค้า" menu current="/admin/products">
+  <div class="flex flex-col gap-6">
+    <a href="/admin/products" class="self-start font-semibold text-muted underline-offset-4 hover:text-text hover:underline">
+      ← กลับไปรายการสินค้า
+    </a>
+    <h1 class="text-title">เพิ่มสินค้า</h1>
+    <Alert variant="info" title="ขั้นตอน">
+      กรอกข้อมูลแล้วกด "สร้างสินค้า" (แนะนำสถานะฉบับร่างไว้ก่อน) จากนั้นจะไปหน้าแก้สินค้าเพื่อใส่ลิงก์ทำสำเนา (ลับ)
+    </Alert>
+    {
+      loadFailed ? (
+        <Alert variant="danger" title="โหลดข้อมูลไม่สำเร็จ">ระบบขัดข้องชั่วคราว กรุณารีเฟรชหน้าอีกครั้ง</Alert>
+      ) : (
+        <ProductForm product={null} singles={singles} imageBase={getProductImageBase()} />
+      )
+    }
+  </div>
+</AdminLayout>

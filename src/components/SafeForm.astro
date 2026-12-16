@@ -159,10 +159,15 @@ const {
 
     const showFieldErrors = (errors: Record<string, string>) => {
       let first: HTMLElement | null = null;
+      // error ที่ไม่มีช่องให้แสดง (เช่น "ใส่ได้ไม่เกิน 30 ข้อ" ของทั้งรายการ) ต่อท้ายข้อความในกล่องแดง
+      const unmatched: string[] = [];
       for (const [name, message] of Object.entries(errors)) {
         const control = form.elements.namedItem(name);
         const el = control instanceof RadioNodeList ? (control[0] as HTMLElement | undefined) : control;
-        if (!(el instanceof HTMLElement) || !el.id) continue;
+        if (!(el instanceof HTMLElement) || !el.id) {
+          unmatched.push(message);
+          continue;
+        }
         const errorId = `${el.id}-server-error`;
         const p = document.createElement('p');
         p.id = errorId;
@@ -179,7 +184,10 @@ const {
         el.setAttribute('aria-describedby', [el.getAttribute('aria-describedby'), errorId].filter(Boolean).join(' '));
         first ??= el;
       }
-      first?.focus();
+      const errorText = errorBox?.querySelector<HTMLElement>('[data-form-message]');
+      if (errorText && unmatched.length > 0) errorText.textContent = `${errorText.textContent ?? ''} (${unmatched.join(' / ')})`;
+      if (first) first.focus();
+      else errorBox?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
 
     const setSubmitting = (submitting: boolean) => {
@@ -193,6 +201,21 @@ const {
       event.preventDefault();
       if (form.dataset.submitting === 'true') return;
       if (!form.reportValidity()) return;
+
+      // ให้หน้าเว็บตรวจเพิ่มก่อนส่ง (เช่น ฟอร์มสินค้าตรวจด้วย zod ตัวเดียวกับเซิร์ฟเวอร์)
+      // ผู้ฟังเรียก preventDefault() แล้วใส่ detail.fieldErrors / detail.message = ไม่ส่ง และแสดง error
+      const validation = new CustomEvent<{ fieldErrors: Record<string, string>; message: string }>(
+        'safe-form:validate',
+        { cancelable: true, detail: { fieldErrors: {}, message: '' } },
+      );
+      form.dispatchEvent(validation);
+      if (validation.defaultPrevented) {
+        clearMessages();
+        showBox(errorBox, validation.detail.message || 'กรุณาตรวจข้อมูลที่กรอกอีกครั้ง');
+        if (Object.keys(validation.detail.fieldErrors).length > 0) showFieldErrors(validation.detail.fieldErrors);
+        else errorBox?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        return;
+      }
 
       // กล่องยืนยันก่อนส่ง (ปุ่มหลังบ้าน) กดยกเลิก = ไม่ส่ง
       const confirmInput = form.querySelector<HTMLInputElement>('[data-confirm-input]');
